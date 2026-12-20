@@ -1,0 +1,17 @@
+{
+    "feeds": [
+        {
+            "id": "newPost",
+            "label": "New Post",
+            "icon": "square.and.pencil",
+            "role": "compose"
+        }
+    ],
+    "drafts": [
+        {
+            "id": "send",
+            "label": "Post",
+            "icon": "paperplane"
+        }
+    ]
+}

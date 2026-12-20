@@ -1,0 +1,31 @@
+{
+    "inputs": [
+        {
+            "name": "username",
+            "type": "text",
+            "prompt": "User Name",
+            "placeholder": "Your WordPress user name",
+            "verify": true
+        },
+        {
+            "name": "appPassword",
+            "type": "password",
+            "prompt": "Application Password",
+            "placeholder": "From Users > Profile > Application Passwords",
+            "verify": true
+        },
+        {
+            "name": "defaultStatus",
+            "type": "choices",
+            "prompt": "New Posts Start As",
+            "value": "Draft",
+            "choices": "Draft,Published"
+        },
+        {
+            "name": "hashtagsToTags",
+            "type": "switch",
+            "prompt": "Turn #hashtags into Tags",
+            "value": "on"
+        }
+    ]
+}

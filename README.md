@@ -1,0 +1,103 @@
+# Post to WordPress for Tapestry
+
+A [Tapestry](https://usetapestry.com) connector for people who use a self-hosted WordPress site as a microblog. It adds
+a **New Post** button to your WordPress feed in Tapestry, so you can write a post in Tapestry's composer and publish it
+straight to your site.
+
+It only writes. To follow your own posts in Tapestry, add your site's RSS feed with Tapestry's built-in feed
+connector, as you would for any blog.
+
+## What it does
+
+- **Text posts**: the title is optional. A blank line starts a new paragraph, and links become real links. Posts are
+  saved as normal WordPress blocks, so they open cleanly in the block editor.
+- **Photos**: up to 10 per post, with alt text. They upload to your Media Library while you write. The first photo
+  becomes the featured image, and all of them appear after the text.
+- **Embeds**: a YouTube, Vimeo, TikTok, Instagram, Spotify, SoundCloud, Flickr or Reddit link on a line of its own
+  becomes a WordPress embed, so the post shows the playable video or the post itself. Write your commentary above or
+  below it.
+- **Links with commentary**: a link inside a sentence, or an article link on a line of its own, stays an ordinary link.
+- **Status**: each post has a Publish or Draft choice in the composer. New posts start as drafts unless you change the
+  feed setting "New Posts Start As". A user who can't publish gets "Submit for Review" instead.
+- **Category**: pick one of your site's categories, or use the site default.
+- **Tags**: words written as #hashtags become WordPress tags. Existing tags are reused and new ones are created, and
+  typing `#` suggests your existing tags. A feed setting turns this off.
+
+## What you need
+
+- Tapestry 2.1 or later.
+- A self-hosted WordPress site served over `https://`, with its REST API turned on (it is unless a security plugin turns
+  it off). Sites on WordPress.com aren't supported yet.
+- A WordPress user who can write posts, and an application password for that user. Application passwords have been
+  part of WordPress since version 5.6.
+
+## Install
+
+You don't need a Mac or any developer tools. Everything is done in Tapestry on your iPhone, iPad or Mac.
+
+1. **Make an application password.** In your site's admin, open Users > Profile > Application Passwords. Name it
+   "Tapestry" and copy the password it shows. You can revoke it there at any time.
+2. **Add the connector.** Download `Post to WordPress.tapestry` from the latest release on the
+   [Releases page](../../releases/latest). In Tapestry, go to Settings > Connectors > Add a Connector and pick the file.
+3. **Add a feed.** In Tapestry, add a feed and choose Post to WordPress. Enter your site's address, your WordPress
+   user name and the application password. The password is kept in your keychain.
+4. **Write a test post as a Draft first.** It won't go public, and you can delete it in WordPress afterward.
+
+You can change the feed's two settings later in Tapestry: New Posts Start As, and Turn #hashtags into Tags. The feed
+adds nothing to your timeline; it's where the New Post button lives.
+
+## For developers
+
+The `.tapestry` file is built from the `org.wordpress.microblog` folder with
+[Tapestry Loom](https://apps.apple.com/app/tapestry-loom/id6578414736), Iconfactory's free Mac app: open the folder,
+then use File > Save Plugin. Loom is also where you can test changes before building a new file. For each release,
+raise `version` in `plugin-config.json`, build the file, and attach it to a new GitHub release.
+
+## Troubleshooting
+
+- **"WordPress didn't accept the user name and application password"** when both are right: some web hosts remove the
+  `Authorization` header before WordPress sees it. Adding this line to your site's `.htaccess` file usually fixes it:
+  `SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1`
+- **"Couldn't find WordPress's REST API"**: check the site address. The connector tries `/wp-json` first and then
+  `?rest_route=`, so sites without pretty permalinks work too. A security plugin may be blocking the REST API.
+- **Instagram links show as plain links**: WordPress removed Instagram from its built-in embeds in 2020. Turn on
+  Jetpack's Shortcode Embeds feature (off by default; Jetpack > My Jetpack > Features), or install Meta's free Meta
+  Embeds plugin, which needs no access token. Without either, Instagram links still appear as working links.
+
+## Worth knowing
+
+- **Publishing may share the post beyond your site.** If your site runs plugins such as ActivityPub, ATmosphere or
+  Jetpack Social, a published post goes out through them exactly as a post from the WordPress editor does. Drafts aren't
+  shared.
+- **Your password only goes to your own site.** The connector sends it only to your site's own `https://` address,
+  never over plain http and never to another site.
+- **No double posts.** If a post fails because the connection dropped, trying again first checks whether WordPress
+  already saved it.
+- **Discarded photos stay in the Media Library**, because they upload while you write.
+- **Sharing from other apps**: Tapestry's documentation doesn't describe taking shares from another app's share sheet,
+  so copy the link and paste it into the composer.
+
+## Files
+
+- `org.wordpress.microblog/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
+  the `README.md` that Tapestry shows in its settings).
+- `LICENSE`: the MIT license.
+- `test/run-tests.mjs`: runs `plugin.js` in a stand-in for Tapestry's JavaScript environment against a fake WordPress
+  site held in memory. Run `node test/run-tests.mjs` (Node 18 or later). It makes no network requests.
+
+## How it works
+
+Since version 2.0, Tapestry lets a connector open its own composer: a `feeds` action with the `compose` role returns a
+draft, and the composer's Post button is a `drafts` action that receives the finished post. See Tapestry's
+[API documentation](https://github.com/TheIconfactory/Tapestry/blob/main/Documentation/API.md#composing). The connector
+signs in to WordPress's REST API with HTTP Basic authentication and an application password, creates the post at
+`/wp/v2/posts`, uploads photos to `/wp/v2/media`, and looks up or creates tags at `/wp/v2/tags`.
+
+## Ideas for later versions
+
+- Video uploads, scheduled posts, and post formats such as status, aside and link.
+- A link preview card in the composer for article links.
+
+## License
+
+MIT. See `LICENSE`.

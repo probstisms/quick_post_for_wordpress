@@ -1,0 +1,16 @@
+{
+    "id": "org.wordpress.microblog",
+    "display_name": "Post to WordPress",
+    "service_name": "WordPress",
+    "default_color": "blue",
+    "item_style": "post",
+    "site_prompt": "Site",
+    "site_placeholder": "https://www.example.com",
+    "site_help": "Enter your self-hosted WordPress site's address. Then add your user name and an application password below.",
+    "needs_verification": true,
+    "provides_attachments": false,
+    "refresh_status_code": 0,
+    "synchronizable_credentials": true,
+    "minimum_app_version": "2.1",
+    "version": 1
+}
