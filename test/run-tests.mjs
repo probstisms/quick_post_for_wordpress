@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pluginSource = fs.readFileSync(path.join(here, "..", "io.github.probstisms.quickpost", "plugin.js"), "utf8");
+const pluginSource = fs.readFileSync(path.join(here, "..", "com.timprobst.quickpost", "plugin.js"), "utf8");
 
 // ---------------------------------------------------------------------------------------------------------------
 // A fake WordPress site
