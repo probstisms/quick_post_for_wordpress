@@ -1,5 +1,5 @@
 {
-    "id": "org.wordpress.microblog",
+    "id": "org.wordpress.post",
     "display_name": "Post to WordPress",
     "service_name": "WordPress",
     "default_color": "blue",

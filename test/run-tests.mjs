@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pluginSource = fs.readFileSync(path.join(here, "..", "org.wordpress.microblog", "plugin.js"), "utf8");
+const pluginSource = fs.readFileSync(path.join(here, "..", "org.wordpress.post", "plugin.js"), "utf8");
 
 // ---------------------------------------------------------------------------------------------------------------
 // A fake WordPress site

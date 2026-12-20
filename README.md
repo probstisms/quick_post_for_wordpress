@@ -48,7 +48,7 @@ adds nothing to your timeline; it's where the New Post button lives.
 
 ## For developers
 
-The `.tapestry` file is built from the `org.wordpress.microblog` folder with
+The `.tapestry` file is built from the `org.wordpress.post` folder with
 [Tapestry Loom](https://apps.apple.com/app/tapestry-loom/id6578414736), Iconfactory's free Mac app: open the folder,
 then use File > Save Plugin. Loom is also where you can test changes before building a new file. For each release,
 raise `version` in `plugin-config.json`, build the file, and attach it to a new GitHub release.
@@ -79,7 +79,7 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
 
 ## Files
 
-- `org.wordpress.microblog/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
+- `org.wordpress.post/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
   the `README.md` that Tapestry shows in its settings).
 - `LICENSE`: the MIT license.
 - `test/run-tests.mjs`: runs `plugin.js` in a stand-in for Tapestry's JavaScript environment against a fake WordPress
