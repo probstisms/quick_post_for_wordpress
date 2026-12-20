@@ -37,7 +37,7 @@ You don't need a Mac or any developer tools. Everything is done in Tapestry on y
 
 1. **Make an application password.** In your site's admin, open Users > Profile > Application Passwords. Name it
    "Tapestry" and copy the password it shows. You can revoke it there at any time.
-2. **Add the connector.** Download `Quick Post for WordPress.tapestry` from the latest release on the
+2. **Add the connector.** Download `Quick-Post-for-WordPress.tapestry` from the latest release on the
    [Releases page](../../releases/latest). In Tapestry, go to Settings > Connectors > Add a Connector and pick the file.
 3. **Add a feed.** In Tapestry, add a feed and choose Quick Post for WordPress. Enter your site's address, your WordPress
    user name and the application password. The password is kept in your keychain.
