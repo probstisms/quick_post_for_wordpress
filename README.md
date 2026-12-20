@@ -1,4 +1,4 @@
-# Post to WordPress for Tapestry
+# Quick Post for WordPress
 
 A [Tapestry](https://usetapestry.com) connector for people who use a self-hosted WordPress site as a microblog. It adds
 a **New Post** button to your WordPress feed in Tapestry, so you can write a post in Tapestry's composer and publish it
@@ -37,9 +37,9 @@ You don't need a Mac or any developer tools. Everything is done in Tapestry on y
 
 1. **Make an application password.** In your site's admin, open Users > Profile > Application Passwords. Name it
    "Tapestry" and copy the password it shows. You can revoke it there at any time.
-2. **Add the connector.** Download `Post to WordPress.tapestry` from the latest release on the
+2. **Add the connector.** Download `Quick Post for WordPress.tapestry` from the latest release on the
    [Releases page](../../releases/latest). In Tapestry, go to Settings > Connectors > Add a Connector and pick the file.
-3. **Add a feed.** In Tapestry, add a feed and choose Post to WordPress. Enter your site's address, your WordPress
+3. **Add a feed.** In Tapestry, add a feed and choose Quick Post for WordPress. Enter your site's address, your WordPress
    user name and the application password. The password is kept in your keychain.
 4. **Write a test post as a Draft first.** It won't go public, and you can delete it in WordPress afterward.
 
@@ -48,7 +48,7 @@ adds nothing to your timeline; it's where the New Post button lives.
 
 ## For developers
 
-The `.tapestry` file is built from the `org.wordpress.post` folder with
+The `.tapestry` file is built from the `io.github.probstisms.quickpost` folder with
 [Tapestry Loom](https://apps.apple.com/app/tapestry-loom/id6578414736), Iconfactory's free Mac app: open the folder,
 then use File > Save Plugin. Loom is also where you can test changes before building a new file. For each release,
 raise `version` in `plugin-config.json`, build the file, and attach it to a new GitHub release.
@@ -79,7 +79,7 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
 
 ## Files
 
-- `org.wordpress.post/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
+- `io.github.probstisms.quickpost/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
   the `README.md` that Tapestry shows in its settings).
 - `LICENSE`: the MIT license.
 - `test/run-tests.mjs`: runs `plugin.js` in a stand-in for Tapestry's JavaScript environment against a fake WordPress
@@ -97,6 +97,11 @@ signs in to WordPress's REST API with HTTP Basic authentication and an applicati
 
 - Video uploads, scheduled posts, and post formats such as status, aside and link.
 - A link preview card in the composer for article links.
+
+## Trademarks
+
+WordPress is a trademark of the WordPress Foundation. This project isn't affiliated with or endorsed by the
+WordPress Foundation or Automattic. Tapestry is made by the Iconfactory, which also isn't affiliated with this project.
 
 ## License
 

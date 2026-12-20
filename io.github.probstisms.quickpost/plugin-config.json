@@ -1,6 +1,6 @@
 {
-    "id": "org.wordpress.post",
-    "display_name": "Post to WordPress",
+    "id": "io.github.probstisms.quickpost",
+    "display_name": "Quick Post for WordPress",
     "service_name": "WordPress",
     "default_color": "blue",
     "item_style": "post",

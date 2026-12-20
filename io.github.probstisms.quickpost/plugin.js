@@ -1,4 +1,4 @@
-// org.wordpress.post
+// io.github.probstisms.quickpost
 //
 // Write new posts to a self-hosted WordPress site from Tapestry's composer. Made for people who use WordPress as a
 // microblog: short text posts, photos, embeds and links with commentary. It only writes; to follow a site's posts,

@@ -1,4 +1,4 @@
-Post to WordPress lets you write new posts for your own self-hosted WordPress site from Tapestry. To follow your posts in your timeline, add your site's RSS feed to Tapestry as usual.
+Quick Post for WordPress lets you write new posts for your own self-hosted WordPress site from Tapestry. To follow your posts in your timeline, add your site's RSS feed to Tapestry as usual.
 
 To set it up, sign in to your site's admin, open **Users > Profile**, and create an **Application Password** named "Tapestry". Enter your site's address, your user name and that password when you add the feed in Tapestry. The password is kept in your keychain.
 
