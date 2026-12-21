@@ -289,12 +289,16 @@ async function composeDraft() {
 
     const categories = await loadCategories();
     if (categories.length > 0) {
+        // Pick one or more categories. "Site default" stands alone: picking it clears the others, and picking a
+        // category clears it. The composer hands back the chosen values comma-joined.
         attributes.push({
             name: "category",
-            label: "Category",
+            label: "Categories",
+            type: "multiple",
             defaultValue: "default",
+            requireSelection: true,
             icon: "folder",
-            choices: [{ value: "default", label: "Site default" }]
+            choices: [{ value: "default", label: "Site default", description: "WordPress picks the category", exclusive: true }]
                 .concat(categories.map(category => ({ value: String(category.id), label: category.name })))
         });
     }
@@ -382,8 +386,9 @@ async function sendDraft(draft) {
             payload.tags = tagIds;
         }
     }
-    if (values.category && values.category != "default" && /^\d+$/.test(values.category)) {
-        payload.categories = [Number(values.category)];
+    const categoryIds = categoryIdsFrom(values.category);
+    if (categoryIds.length > 0) {
+        payload.categories = categoryIds;
     }
     if (images.length > 0) {
         payload.featured_media = images[0].id;
@@ -410,6 +415,19 @@ async function sendDraft(draft) {
 
     // Nothing goes back to the timeline: this connector only writes, so the composer just closes.
     return [];
+}
+
+// The categories the composer's Categories choice holds: a comma-joined list of ids, or "default" (or nothing) for the
+// site's default category. Anything that isn't a category id is ignored.
+function categoryIdsFrom(value) {
+    const ids = [];
+    for (const part of String(value ?? "").split(",")) {
+        const trimmed = part.trim();
+        if (/^\d+$/.test(trimmed) && !ids.includes(Number(trimmed))) {
+            ids.push(Number(trimmed));
+        }
+    }
+    return ids;
 }
 
 async function findRecentMatch(payload) {

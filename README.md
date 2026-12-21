@@ -23,7 +23,7 @@ connector, as you would for any blog.
 - **Links with commentary**: a link inside a sentence, or an article link on a line of its own, stays an ordinary link.
 - **Status**: each post has a Publish or Draft choice in the composer. New posts start as drafts unless you change the
   feed setting "New Posts Start As". A user who can't publish gets "Submit for Review" instead.
-- **Category**: pick one of your site's categories, or use the site default.
+- **Categories**: pick one or more of your site's categories, or use the site default.
 - **Tags**: words written as #hashtags become WordPress tags. Existing tags are reused and new ones are created, and
   typing `#` suggests your existing tags. A feed setting turns this off.
 

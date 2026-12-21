@@ -313,6 +313,30 @@ test("Post publishes text, links, tags, category and a photo", async () => {
     same(result, [], "the composer just closes; nothing is added to the timeline");
 });
 
+test("Categories is a multiple choice, with Site default on its own", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    const draft = await context.performAction("newPost", null);
+    const category = draft.rules.attributes.find(a => a.name == "category");
+    assert.equal(category.type, "multiple");
+    assert.equal(category.defaultValue, "default");
+    assert.equal(category.requireSelection, true);
+    assert.equal(category.choices[0].exclusive, true);
+});
+
+test("a post can be filed in several categories", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    const draft = await context.performAction("newPost", null);
+    draft.body = "Two topics at once";
+    draft.attributeValues = { status: "publish", category: "2,3" };
+    await context.performAction("send", draft);
+    same(wp.state.posts.at(-1).categories, [2, 3]);
+    for (const [value, expected] of [["default", []], ["3", [3]], ["3, 2,3", [3, 2]], ["default,x,2", [2]], [undefined, []]]) {
+        same(context.categoryIdsFrom(value), expected, String(value));
+    }
+});
+
 test("a draft is saved in WordPress but not put in the timeline", async () => {
     const wp = fakeWordPress();
     const { context } = tapestry(wp, defaults);
