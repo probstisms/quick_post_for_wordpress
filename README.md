@@ -2,7 +2,7 @@
 
 A [Tapestry](https://usetapestry.com) connector for people who use a self-hosted WordPress site as a microblog. It adds
 a **New Post** button to your WordPress feed in Tapestry, so you can write a post in Tapestry's composer and publish it
-straight to your site.
+straight to your site, and an **Edit Latest Post** button for fixing the post you just wrote.
 
 It only writes. To follow your own posts in Tapestry, add your site's RSS feed with Tapestry's built-in feed
 connector, as you would for any blog.
@@ -16,11 +16,20 @@ connector, as you would for any blog.
 - **Embeds**: a YouTube, Vimeo, TikTok, Instagram, Spotify, SoundCloud, Flickr or Reddit link on a line of its own
   becomes a WordPress embed, so the post shows the playable video or the post itself. Write your commentary above or
   below it.
-- **Mastodon posts**: a link to a Mastodon post on a line of its own becomes a quote card: the post's text and photos,
-  with the author's name and handle and the date, linked back to the original. It's plain quote markup, so it reads
-  well on your site and wherever your post is shared from there. If the post is private, deleted or can't be read, the
-  link stays a link.
-- **Links with commentary**: a link inside a sentence, or an article link on a line of its own, stays an ordinary link.
+- **Mastodon and Bluesky posts**: a link to a Mastodon or Bluesky post on a line of its own becomes a quote card: the
+  post's text and photos, with the author's name and handle and the date, linked back to the original. It's plain
+  quote markup, so it reads well on your site and wherever your post is shared from there. If the post is private,
+  deleted or can't be read, the link stays a link.
+- **Link cards**: when Tapestry's composer shows a preview card for a link you typed, the post gets the same card: the
+  article's picture, title, description and site name, linked to the article. A card for a link on a line of its own
+  takes that line's place; a card for a link inside a sentence follows your text. Remove the card in the composer to
+  keep just the link. The card is a group block with the class `quickpost-link-card`, so your theme can style it.
+- **Edit Latest Post**: opens your newest post (published, draft or pending review) in the composer, with its title,
+  text, photos, link card, status and categories, and saves your changes to the same post. Tags follow your #hashtags:
+  remove one and its tag goes, add one and it's tagged. A post with formatting the composer can't show, such as bold
+  text, a list or a link with its own wording, is left for the WordPress editor, so nothing is lost. If the post was
+  changed in WordPress after you opened it, the save stops so those changes aren't overwritten.
+- **Links with commentary**: a link inside a sentence stays an ordinary link, with its card after the text.
 - **Status**: each post has a Publish or Draft choice in the composer. New posts start as drafts unless you change the
   feed setting "New Posts Start As". A user who can't publish gets "Submit for Review" instead.
 - **Categories**: pick one or more of your site's categories, or use the site default.
@@ -48,7 +57,7 @@ You don't need a Mac or any developer tools. Everything is done in Tapestry on y
 4. **Write a test post as a Draft first.** It won't go public, and you can delete it in WordPress afterward.
 
 You can change the feed's two settings later in Tapestry: New Posts Start As, and Turn #hashtags into Tags. The feed
-adds nothing to your timeline; it's where the New Post button lives.
+adds nothing to your timeline; it's where the New Post and Edit Latest Post buttons live.
 
 ## For developers
 
@@ -77,9 +86,12 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
   never over plain http and never to another site.
 - **No double posts.** If a post fails because the connection dropped, trying again first checks whether WordPress
   already saved it.
-- **Quoted Mastodon posts are a copy.** The text is copied into your post when you publish. Its photos still load from
-  the Mastodon server, so they disappear if the original is deleted. Photos marked sensitive aren't shown; the card
-  links to them instead.
+- **Quoted posts are a copy.** A Mastodon or Bluesky post's text is copied into your post when you publish, and editing
+  your post later keeps the copy as it was. Its photos still load from Mastodon or Bluesky, so they disappear if the
+  original is deleted. Photos marked sensitive or adult aren't shown; the card links to them instead. Bluesky users
+  who've asked not to be shown to signed-out visitors aren't quoted, so their links stay links.
+- **Link card pictures load from the article's site.** Nothing is copied into your Media Library, so the picture
+  disappears if the site removes it.
 - **Discarded photos stay in the Media Library**, because they upload while you write.
 - **Sharing from other apps**: Tapestry's documentation doesn't describe taking shares from another app's share sheet,
   so copy the link and paste it into the composer.
@@ -98,12 +110,13 @@ Since version 2.0, Tapestry lets a connector open its own composer: a `feeds` ac
 draft, and the composer's Post button is a `drafts` action that receives the finished post. See Tapestry's
 [API documentation](https://github.com/TheIconfactory/Tapestry/blob/main/Documentation/API.md#composing). The connector
 signs in to WordPress's REST API with HTTP Basic authentication and an application password, creates the post at
-`/wp/v2/posts`, uploads photos to `/wp/v2/media`, and looks up or creates tags at `/wp/v2/tags`.
+`/wp/v2/posts`, saves edits at `/wp/v2/posts/<id>`, uploads photos to `/wp/v2/media`, and looks up or creates tags at
+`/wp/v2/tags`. Mastodon posts are read from the post's own server (`/api/v1/statuses/<id>`), and Bluesky posts from
+Bluesky's public API (`public.api.bsky.app`), without signing in to either.
 
 ## Ideas for later versions
 
 - Video uploads, scheduled posts, and post formats such as status, aside and link.
-- A link preview card in the composer for article links.
 
 ## Trademarks
 

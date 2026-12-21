@@ -22,7 +22,8 @@ function fakeWordPress({ host = "blog.example.com", pretty = true, user = "sam",
         requests: [],
         posts: [{ id: 1, status: "publish", link: `https://${host}/hello/`, date_gmt: "2026-12-01T15:00:00",
                   title: { rendered: "Hello &#8217;world&#8217;", raw: "Hello 'world'" },
-                  content: { rendered: "<p>First post</p>", raw: "<p>First post</p>" }, author: 7 }],
+                  content: { rendered: "<p>First post</p>", raw: "<p>First post</p>" }, author: 7,
+                  modified_gmt: "2026-12-01T15:00:00", tags: [], categories: [1], featured_media: 0 }],
         tags: [{ id: 30, name: "WordPress", slug: "wordpress", count: 12 }, { id: 31, name: "open web", slug: "open-web", count: 3 }],
         categories: [{ id: 2, name: "Technology" }, { id: 3, name: "Photos" }],
         media: [],
@@ -85,7 +86,8 @@ function fakeWordPress({ host = "blog.example.com", pretty = true, user = "sam",
         }
         if (restPath == "/wp/v2/posts" && method == "GET") {
             let list = state.posts.slice().reverse();
-            if (query.get("context") != "edit") list = list.filter(p => p.status == "publish");
+            const statuses = query.get("context") == "edit" ? (query.get("status") ?? "publish").split(",") : ["publish"];
+            list = list.filter(p => statuses.includes(p.status));
             const withAuthor = list.map(p => Object.assign({}, p, { _embedded: { author: [me] } }));
             return reply(200, withAuthor.slice(0, Number(query.get("per_page") ?? 10)));
         }
@@ -94,13 +96,24 @@ function fakeWordPress({ host = "blog.example.com", pretty = true, user = "sam",
             const post = { id, status: body.status, link: body.status == "publish" ? `https://${host}/p${id}/` : `https://${host}/?p=${id}`,
                            date_gmt: body.status == "publish" ? "2026-12-20T02:30:00" : null,
                            title: { rendered: body.title, raw: body.title }, content: { rendered: body.content, raw: body.content },
-                           tags: body.tags ?? [], categories: body.categories ?? [], featured_media: body.featured_media ?? 0, author: 7 };
+                           tags: body.tags ?? [], categories: body.categories ?? [], featured_media: body.featured_media ?? 0, author: 7,
+                           modified_gmt: `2026-12-20T02:30:${String(state.nextId).padStart(2, "0")}` };
             state.posts.push(post);
             if (state.dropNextPostResponse) {
                 state.dropNextPostResponse = false;
                 return { dropped: true };
             }
             return reply(201, post);
+        }
+        if ((match = /^\/wp\/v2\/posts\/(\d+)$/.exec(restPath)) && method == "POST") {
+            const post = state.posts.find(p => p.id == Number(match[1]));
+            if (!post) return wpError(404, "rest_post_invalid_id", "Invalid post ID.");
+            if (body.title !== undefined) post.title = { rendered: body.title, raw: body.title };
+            if (body.content !== undefined) post.content = { rendered: body.content, raw: body.content };
+            for (const key of ["status", "tags", "categories", "featured_media"]) if (body[key] !== undefined) post[key] = body[key];
+            post.modified_gmt = `2026-12-21T09:00:${String(state.nextId++).padStart(2, "0")}`;
+            state.updates = (state.updates ?? 0) + 1;
+            return reply(200, post);
         }
         if ((match = /^\/wp\/v2\/posts\/(\d+)$/.exec(restPath)) && method == "GET") {
             const post = state.posts.find(p => p.id == Number(match[1]));
@@ -158,6 +171,7 @@ function tapestry(wp, variables, remote = null) {
         console: { log: message => log.push(String(message)) },
         fetch,
         TextEncoder,
+        TextDecoder,
         btoa: s => Buffer.from(s, "latin1").toString("base64"),
         crypto: { randomUUID: () => globalThis.crypto.randomUUID() },
         getItem: key => store.get(key),
@@ -563,6 +577,292 @@ test("unsafe links in a quoted post are dropped", async () => {
     const content = wp.state.posts.at(-1).content.raw;
     assert.doesNotMatch(content, /javascript:|<script/);
     assert.match(content, /<p>click bad\(\)ok<\/p>/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Link cards
+
+function articleCard(overrides = {}) {
+    return Object.assign({
+        kind: "link",
+        url: "https://news.example.org/2026/12/story",
+        title: "A <big> story & more",
+        subtitle: "What happened,\n and why it matters.",
+        siteName: "Example News",
+        image: "https://news.example.org/images/story.jpg"
+    }, overrides);
+}
+
+async function postDraft(context, body, attachments = [], extra = {}) {
+    const draft = await context.performAction("newPost", null);
+    draft.body = body;
+    draft.attachments = attachments;
+    draft.attributeValues = Object.assign({ status: "publish" }, extra);
+    await context.performAction("send", draft);
+}
+
+test("the composer offers a link card beside photos", async () => {
+    const { context } = tapestry(fakeWordPress(), defaults);
+    const draft = await context.performAction("newPost", null);
+    same(draft.rules.attachments, {
+        slots: { media: [{ allow: ["image"], max: 10 }], link: [{ allow: ["link"] }] },
+        combinations: [["media", "link"]]
+    });
+});
+
+test("a link card takes the place of its link on a line of its own", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    await postDraft(context, "Worth reading.\nhttps://news.example.org/2026/12/story\nMy take: yes.", [articleCard()]);
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.match(content, /<!-- wp:group \{"className":"quickpost-link-card"\} -->\n<div class="wp-block-group quickpost-link-card">/);
+    assert.match(content, /<a href="https:\/\/news\.example\.org\/2026\/12\/story"><img src="https:\/\/news\.example\.org\/images\/story\.jpg" alt="A &lt;big&gt; story &amp; more"\/><\/a>/);
+    assert.match(content, /<p><strong><a href="https:\/\/news\.example\.org\/2026\/12\/story">A &lt;big&gt; story &amp; more<\/a><\/strong><br>What happened, and why it matters\.<br><em>Example News<\/em><\/p>/);
+    const order = ["Worth reading.", "quickpost-link-card", "My take: yes."].map(piece => content.indexOf(piece));
+    assert.ok(order[0] < order[1] && order[1] < order[2], content);
+    assert.equal((content.match(/news\.example\.org\/2026\/12\/story/g) ?? []).length, 2, "the link isn't repeated as text");
+    assert.equal(wp.state.media.length, 0, "the card's picture isn't copied into the Media Library");
+});
+
+test("a card for a link inside a sentence follows the text, before the photos", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    const photo = await context.uploadAttachment({ name: "a.jpg", mimeType: "image/jpeg" }, "image");
+    const media = { kind: "media", mediaType: "image", file: photo.file, metadata: photo.metadata, text: "" };
+    await postDraft(context, "Good read at https://www.news.example.org/2026/12/story/ today.", [articleCard({ siteName: null, subtitle: "" }), media]);
+    const content = wp.state.posts.at(-1).content.raw;
+    const order = ["Good read at", "quickpost-link-card", "wp-image-"].map(piece => content.indexOf(piece));
+    assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], content);
+    assert.match(content, /<br><em>news\.example\.org<\/em>/, "the site name falls back to the address");
+});
+
+test("no card for an embedded or quoted link, an empty card, or an unsafe one", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postDraft(context, "https://www.youtube.com/watch?v=abc123", [articleCard({ url: "https://www.youtube.com/watch?v=abc123" })]);
+    await postDraft(context, "https://mastodon.social/@alex/113000000000000001", [articleCard({ url: "https://mastodon.social/@alex/113000000000000001" })]);
+    await postDraft(context, "https://news.example.org/x", [{ kind: "link", url: "https://news.example.org/x" }]);
+    await postDraft(context, "javascript:alert(1)", [articleCard({ url: "javascript:alert(1)" })]);
+    for (const post of wp.state.posts.slice(-4)) {
+        assert.doesNotMatch(post.content.raw, /quickpost-link-card/);
+    }
+    await postDraft(context, "https://news.example.org/y", [articleCard({ url: "https://news.example.org/y", image: "javascript:alert(1)" })]);
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.match(content, /quickpost-link-card/);
+    assert.doesNotMatch(content, /<img|javascript:/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bluesky quote cards
+
+function fakeBluesky({ handles = {}, posts = {} } = {}) {
+    const calls = [];
+    const handler = (method, url, headers) => {
+        const parsed = new URL(url);
+        if (parsed.host != "public.api.bsky.app") return null;
+        calls.push({ method, url, headers });
+        if (parsed.pathname == "/xrpc/com.atproto.identity.resolveHandle") {
+            const did = handles[parsed.searchParams.get("handle")];
+            return did ? { status: 200, body: { did } } : { status: 400, body: { error: "InvalidRequest", message: "Unable to resolve handle" } };
+        }
+        if (parsed.pathname == "/xrpc/app.bsky.feed.getPosts") {
+            const post = posts[parsed.searchParams.get("uris")];
+            return { status: 200, body: { posts: post ? [post] : [] } };
+        }
+        return { status: 404, body: {} };
+    };
+    return { handler, calls };
+}
+
+function either(...handlers) {
+    return (method, url, headers) => {
+        for (const handler of handlers) {
+            const result = handler(method, url, headers);
+            if (result) return result;
+        }
+        return null;
+    };
+}
+
+function sampleSkeet(overrides = {}) {
+    const text = "Café 👋 news from example.com/story and @jo.bsky.social #openweb\n\nSecond paragraph";
+    const at = needle => {
+        const bytes = new TextEncoder().encode(text);
+        const target = new TextEncoder().encode(needle);
+        for (let i = 0; i <= bytes.length - target.length; i++) {
+            if (target.every((b, j) => bytes[i + j] == b)) return { byteStart: i, byteEnd: i + target.length };
+        }
+        throw new Error("no " + needle);
+    };
+    return Object.assign({
+        uri: "at://did:plc:abc123/app.bsky.feed.post/3kxyz",
+        cid: "bafy",
+        author: { did: "did:plc:abc123", handle: "pat.example.com", displayName: "Pat <Q>", labels: [] },
+        record: {
+            $type: "app.bsky.feed.post",
+            text,
+            createdAt: "2026-12-18T20:00:00.000Z",
+            facets: [
+                { index: at("example.com/story"), features: [{ $type: "app.bsky.richtext.facet#link", uri: "https://example.com/story" }] },
+                { index: at("@jo.bsky.social"), features: [{ $type: "app.bsky.richtext.facet#mention", did: "did:plc:jo999" }] },
+                { index: at("#openweb"), features: [{ $type: "app.bsky.richtext.facet#tag", tag: "openweb" }] }
+            ]
+        },
+        embed: {
+            $type: "app.bsky.embed.images#view",
+            images: [{ thumb: "https://cdn.bsky.app/t/1.jpg", fullsize: "https://cdn.bsky.app/f/1.jpg", alt: "A \"blue\" sky" }]
+        },
+        labels: []
+    }, overrides);
+}
+
+test("a Bluesky link on its own line becomes a quote card", async () => {
+    const wp = fakeWordPress();
+    const bluesky = fakeBluesky({ handles: { "pat.example.com": "did:plc:abc123" },
+                                  posts: { "at://did:plc:abc123/app.bsky.feed.post/3kxyz": sampleSkeet() } });
+    const { context } = tapestry(wp, defaults, bluesky.handler);
+    await postDraft(context, "So true:\nhttps://bsky.app/profile/Pat.example.com/post/3kxyz");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.match(content, /<blockquote class="wp-block-quote"><!-- wp:paragraph -->\n<p>Café 👋 news from <a href="https:\/\/example\.com\/story">example\.com\/story<\/a> and <a href="https:\/\/bsky\.app\/profile\/did:plc:jo999">@jo\.bsky\.social<\/a> <a href="https:\/\/bsky\.app\/hashtag\/openweb">#openweb<\/a><\/p>/);
+    assert.match(content, /<p>Second paragraph<\/p>/);
+    assert.match(content, /<img src="https:\/\/cdn\.bsky\.app\/f\/1\.jpg" alt="A &quot;blue&quot; sky"\/>/);
+    assert.match(content, /<cite><a href="https:\/\/bsky\.app\/profile\/pat\.example\.com">Pat &lt;Q&gt;<\/a> \(@pat\.example\.com\), <a href="https:\/\/bsky\.app\/profile\/pat\.example\.com\/post\/3kxyz">December 18, 2026<\/a><\/cite>/);
+    assert.equal(bluesky.calls.length, 2);
+    assert.ok(bluesky.calls.every(call => call.headers.Authorization === undefined), "no password goes to Bluesky");
+    same(findHashtagTags(wp), [], "a hashtag inside the quoted post doesn't become a tag on the site");
+});
+
+function findHashtagTags(wp) {
+    return wp.state.posts.at(-1).tags ?? [];
+}
+
+test("Bluesky: hidden authors stay links, adult pictures are left out, did: links need no lookup", async () => {
+    const wp = fakeWordPress();
+    const bluesky = fakeBluesky({
+        handles: { "private.example.com": "did:plc:priv" },
+        posts: {
+            "at://did:plc:priv/app.bsky.feed.post/1aa": sampleSkeet({ author: { did: "did:plc:priv", handle: "private.example.com", labels: [{ val: "!no-unauthenticated" }] } }),
+            "at://did:plc:abc123/app.bsky.feed.post/2bb": sampleSkeet({ uri: "at://did:plc:abc123/app.bsky.feed.post/2bb", labels: [{ val: "sexual" }] })
+        }
+    });
+    const { context } = tapestry(wp, defaults, bluesky.handler);
+    await postDraft(context, "https://bsky.app/profile/private.example.com/post/1aa\n\nhttps://bsky.app/profile/did:plc:abc123/post/2bb\n\nhttps://bsky.app/profile/nobody.example.com/post/3cc");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.equal((content.match(/<!-- wp:quote -->/g) ?? []).length, 1, "only the readable, public post is quoted");
+    assert.match(content, /<p><a href="https:\/\/bsky\.app\/profile\/private\.example\.com\/post\/1aa">/);
+    assert.match(content, /<p><a href="https:\/\/bsky\.app\/profile\/nobody\.example\.com\/post\/3cc">/);
+    assert.doesNotMatch(content, /<img/);
+    assert.match(content, /See 1 more attachment on Bluesky/);
+    assert.ok(!bluesky.calls.some(call => call.url.includes("resolveHandle?handle=did")), "a did: link isn't looked up");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Editing the latest post
+
+async function writeRichPost(wp, context) {
+    const photo = await context.uploadAttachment({ name: "a.jpg", mimeType: "image/jpeg" }, "image");
+    const draft = await context.performAction("newPost", null);
+    draft.title = "Weekend links";
+    draft.body = "Morning reading for #coffee lovers.\nhttps://www.youtube.com/watch?v=abc123\n\nhttps://mastodon.social/@alex/113000000000000001\n\nGood piece: https://news.example.org/2026/12/story";
+    draft.attachments = [{ kind: "media", mediaType: "image", file: photo.file, metadata: photo.metadata, text: "A cup" }, articleCard()];
+    draft.attributeValues = { status: "publish", category: "2,3" };
+    await context.performAction("send", draft);
+    return wp.state.posts.at(-1);
+}
+
+test("Edit Latest Post opens the newest post as it was written", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await context.verify();
+    const post = await writeRichPost(wp, context);
+    const draft = await context.performAction("editLatest", null);
+    assert.equal(draft.header, "Edit post");
+    assert.equal(draft.title, "Weekend links");
+    assert.equal(draft.body, "Morning reading for #coffee lovers.\n\nhttps://www.youtube.com/watch?v=abc123\n\nhttps://mastodon.social/@alex/113000000000000001\n\nGood piece: https://news.example.org/2026/12/story");
+    assert.deepEqual([...draft.actions], ["saveEdit"]);
+    const [photo, card] = draft.attachments;
+    same({ kind: photo.kind, text: photo.text, id: photo.metadata.id }, { kind: "media", text: "A cup", id: String(post.featured_media) });
+    assert.match(photo.url, /^https:\/\/blog\.example\.com\/wp-content\/uploads\//);
+    same(card, { kind: "link", url: "https://news.example.org/2026/12/story", title: "A <big> story & more",
+                 subtitle: "What happened, and why it matters.", siteName: "Example News", image: "https://news.example.org/images/story.jpg" });
+    const values = Object.fromEntries(draft.rules.attributes.map(a => [a.name, a.defaultValue]));
+    same(values, { status: "publish", category: "2,3" });
+    assert.ok(!draft.rules.attributes[1].choices.some(choice => choice.value == "default"), "no Site default when editing");
+
+    // Saving it unchanged leaves the post exactly as it was, without reading the quoted post again.
+    draft.attributeValues = { status: "publish", category: "2,3" };
+    const fetchesBefore = mastodon.calls.length;
+    await context.performAction("saveEdit", draft);
+    const saved = wp.state.posts.find(p => p.id == post.id);
+    assert.equal(saved.content.raw, post.content.raw);
+    assert.equal(mastodon.calls.length, fetchesBefore);
+    assert.equal(wp.state.posts.length, 2, "edited in place, not posted again");
+});
+
+test("saving an edit updates text, tags, alt text, photos and status", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await context.verify();
+    const post = await writeRichPost(wp, context);
+    const coffeeTag = post.tags[0];
+    const draft = await context.performAction("editLatest", null);
+    draft.body = "Morning reading for #tea lovers.\n\nhttps://news.example.org/2026/12/story";
+    draft.attachments[0].text = "A cup of tea";
+    draft.attributeValues = { status: "draft", category: "3" };
+    await context.performAction("saveEdit", draft);
+    const saved = wp.state.posts.find(p => p.id == post.id);
+    assert.equal(saved.status, "draft");
+    same(saved.categories, [3]);
+    assert.ok(!saved.tags.includes(coffeeTag), "the #coffee tag went with its hashtag");
+    assert.ok(saved.tags.some(id => wp.state.tags.find(tag => tag.id == id)?.name == "tea"));
+    assert.equal(wp.state.media.find(m => m.id == post.featured_media).alt_text, "A cup of tea");
+    assert.doesNotMatch(saved.content.raw, /wp:embed|wp:quote/);
+    assert.match(saved.content.raw, /quickpost-link-card/, "the card took the place of its link again");
+    assert.equal(saved.featured_media, post.featured_media);
+
+    // Take the photo out: the featured image goes too.
+    const again = await context.performAction("editLatest", null);
+    again.attachments = again.attachments.filter(item => item.kind != "media");
+    again.attributeValues = { status: "draft", category: "3" };
+    await context.performAction("saveEdit", again);
+    assert.equal(wp.state.posts.find(p => p.id == post.id).featured_media, 0);
+});
+
+test("an edit isn't saved over changes made in WordPress meanwhile", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    await context.verify();
+    await postDraft(context, "First version");
+    const draft = await context.performAction("editLatest", null);
+    wp.state.posts.at(-1).modified_gmt = "2026-12-21T10:00:00";
+    draft.body = "Second version";
+    await assert.rejects(context.performAction("saveEdit", draft), /changed in WordPress after you opened it/);
+    assert.match(wp.state.posts.at(-1).content.raw, /First version/);
+});
+
+test("Edit Latest Post leaves other formatting, scheduled posts and classic posts to WordPress", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    await context.verify();
+    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/, "a classic-editor post");
+    await postDraft(context, "Plain");
+    wp.state.posts.at(-1).content.raw = "<!-- wp:paragraph -->\n<p>Some <strong>bold</strong> text</p>\n<!-- /wp:paragraph -->";
+    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/);
+    wp.state.posts.at(-1).content.raw = "<!-- wp:paragraph -->\n<p>See <a href=\"https://example.com\">this page</a></p>\n<!-- /wp:paragraph -->";
+    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/);
+    wp.state.posts.at(-1).status = "future";
+    await assert.rejects(context.performAction("editLatest", null), /Your latest post is scheduled/);
+});
+
+test("Edit Latest Post with no posts says so", async () => {
+    const wp = fakeWordPress();
+    wp.state.posts = [];
+    const { context } = tapestry(wp, defaults);
+    await context.verify();
+    await assert.rejects(context.performAction("editLatest", null), /haven't written any posts/);
 });
 
 let failed = 0;

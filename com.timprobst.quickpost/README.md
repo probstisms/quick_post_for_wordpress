@@ -4,4 +4,6 @@ To set it up, sign in to your site's admin, open **Users > Profile**, and create
 
 New posts start as drafts unless you change **New Posts Start As**. Each post also has a Draft or Publish choice in the composer. Publishing on WordPress may also share the post through plugins such as ActivityPub or Jetpack Social.
 
-A YouTube, Instagram or similar link on a line of its own becomes an embed, and a Mastodon post link becomes a quote card. Words written as #hashtags become WordPress tags. Photos you add are uploaded to your Media Library, and the first one becomes the featured image.
+A YouTube, Instagram or similar link on a line of its own becomes an embed, and a Mastodon or Bluesky post link becomes a quote card. When the composer shows a preview card for a link, the post gets that card too; remove it to keep just the link. Words written as #hashtags become WordPress tags. Photos you add are uploaded to your Media Library, and the first one becomes the featured image.
+
+**Edit Latest Post** opens your newest post in the composer and saves your changes to it. A post with formatting the composer can't show, such as bold text or a list, is left for the WordPress editor.

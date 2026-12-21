@@ -5,6 +5,12 @@
             "label": "New Post",
             "icon": "square.and.pencil",
             "role": "compose"
+        },
+        {
+            "id": "editLatest",
+            "label": "Edit Latest Post",
+            "icon": "pencil",
+            "role": "compose"
         }
     ],
     "drafts": [
@@ -12,6 +18,11 @@
             "id": "send",
             "label": "Post",
             "icon": "paperplane"
+        },
+        {
+            "id": "saveEdit",
+            "label": "Save",
+            "icon": "checkmark"
         }
     ]
 }
