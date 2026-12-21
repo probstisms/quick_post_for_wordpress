@@ -4,4 +4,4 @@ To set it up, sign in to your site's admin, open **Users > Profile**, and create
 
 New posts start as drafts unless you change **New Posts Start As**. Each post also has a Draft or Publish choice in the composer. Publishing on WordPress may also share the post through plugins such as ActivityPub or Jetpack Social.
 
-A YouTube, Instagram or similar link on a line of its own becomes an embed. Words written as #hashtags become WordPress tags. Photos you add are uploaded to your Media Library, and the first one becomes the featured image.
+A YouTube, Instagram or similar link on a line of its own becomes an embed, and a Mastodon post link becomes a quote card. Words written as #hashtags become WordPress tags. Photos you add are uploaded to your Media Library, and the first one becomes the featured image.

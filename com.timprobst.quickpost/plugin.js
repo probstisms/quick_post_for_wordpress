@@ -368,9 +368,12 @@ async function sendDraft(draft) {
         images.push({ id: Number(id), url: url, alt: alt });
     }
 
+    // A Mastodon post link on a line of its own becomes a quote card. Read those posts now, before building the post.
+    const quotes = await mastodonQuotes(text);
+
     const payload = {
         title: title,
-        content: buildContent(text, images),
+        content: buildContent(text, images, quotes),
         status: status
     };
     if (setting("hashtagsToTags", "on") != "off") {
@@ -454,8 +457,9 @@ function mediaFilename(file) {
 // Paragraphs are separated by a blank line; a single line break stays a line break. Links become real links. A link
 // from a known media site that stands alone on its own line (YouTube, Instagram and the like) becomes an embed block,
 // so WordPress shows the playable video or post; a link inside a sentence stays an ordinary link. Photos follow the
-// text as image blocks, so the post opens cleanly in the block editor.
-function buildContent(text, images) {
+// text as image blocks, so the post opens cleanly in the block editor. `quotes` maps a Mastodon post link that stands
+// alone on its line to that post, read from its server (see mastodonQuotes); each becomes a quote card.
+function buildContent(text, images, quotes = {}) {
     const blocks = [];
     for (const paragraph of text.split(/\n\s*\n/)) {
         let lines = [];
@@ -467,6 +471,12 @@ function buildContent(text, images) {
             lines = [];
         };
         for (const line of paragraph.split(/\r?\n/)) {
+            const status = quotes[standaloneLink(line) ?? ""];
+            if (status != null) {
+                flush();
+                blocks.push(mastodonQuoteBlock(status));
+                continue;
+            }
             const embed = embedForLine(line);
             if (embed != null) {
                 flush();
@@ -502,16 +512,24 @@ const EMBED_PROVIDERS = [
     { slug: "reddit", type: "rich", aspect: false, hosts: ["reddit.com"] }
 ];
 
-function embedForLine(line) {
+// The link on this line when it's the line's only content, or null.
+function standaloneLink(line) {
     const trimmed = line.trim();
     if (trimmed.length == 0) {
         return null;
     }
     const links = linksIn(trimmed);
     if (links.length != 1 || links[0].start != 0 || links[0].length != trimmed.length) {
+        return null;
+    }
+    return links[0].url;
+}
+
+function embedForLine(line) {
+    const url = standaloneLink(line);
+    if (url == null) {
         return null;   // not a link standing alone
     }
-    const url = links[0].url;
     const host = (/^https?:\/\/([^\/?#:]+)/i.exec(url)?.[1] ?? "").toLowerCase();
     const provider = EMBED_PROVIDERS.find(candidate =>
         candidate.hosts.some(name => host == name || host.endsWith("." + name)));
@@ -601,6 +619,166 @@ async function tagIdsFor(names) {
         }
     }
     return ids;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mastodon quote cards
+//
+// A link to a Mastodon post that stands alone on its line is read through that server's public API (no sign-in) and
+// written into the WordPress post as a quote: the post's text, its photos, and a citation with the author's name and
+// handle and the date, linked back to the original. It's plain blockquote markup with no scripts or frames, so it
+// reads well on the site and wherever the post is shared from there (ActivityPub, Bluesky, RSS). If the post can't be
+// read (deleted, private, not Mastodon after all), the link simply stays a link.
+
+const MAX_QUOTED_IMAGES = 4;
+
+// The server and post id in a Mastodon post link: https://server/@user/123 (also @user@other.server, from a server
+// showing another server's post) or https://server/users/user/statuses/123. Null for anything else.
+function mastodonPostRef(url) {
+    const match = /^https:\/\/([a-z0-9.-]+\.[a-z]{2,})(?::\d+)?\/(?:@[^\/\s]+|users\/[^\/\s]+\/statuses)\/(\d+)\/?$/i.exec(url);
+    return match ? { host: match[1].toLowerCase(), id: match[2] } : null;
+}
+
+async function mastodonQuotes(text) {
+    const quotes = {};
+    for (const line of text.split(/\r?\n/)) {
+        const url = standaloneLink(line);
+        if (url == null || quotes[url] !== undefined) {
+            continue;
+        }
+        const ref = mastodonPostRef(url);
+        if (ref == null) {
+            continue;
+        }
+        quotes[url] = await readMastodonPost(ref);
+    }
+    for (const url of Object.keys(quotes)) {
+        if (quotes[url] == null) {
+            delete quotes[url];
+        }
+    }
+    return quotes;
+}
+
+async function readMastodonPost(ref) {
+    try {
+        // A public read: no credentials go to the Mastodon server (the password header is only ever added for the
+        // WordPress site's own address, in api()).
+        const status = await fetch(`https://${ref.host}/api/v1/statuses/${ref.id}`).json();
+        if (status == null || typeof status != "object" || typeof status.content != "string" || status.account == null) {
+            return null;
+        }
+        if (status.visibility != "public" && status.visibility != "unlisted") {
+            return null;   // only quote what anyone can already see
+        }
+        return status;
+    } catch (error) {
+        console.log(`Couldn't read the Mastodon post ${ref.host}/${ref.id}: ${error}`);
+        return null;
+    }
+}
+
+function mastodonQuoteBlock(status) {
+    const inner = [];
+    const warning = (status.spoiler_text ?? "").trim();
+    if (warning.length > 0) {
+        inner.push(paragraphBlock(`<em>Content warning: ${escapeHtml(decodeEntities(warning))}</em>`));
+    }
+    for (const paragraph of mastodonParagraphs(status.content)) {
+        inner.push(paragraphBlock(paragraph));
+    }
+
+    const postUrl = safeHttpUrl(status.url ?? status.uri);
+    const media = Array.isArray(status.media_attachments) ? status.media_attachments : [];
+    const images = status.sensitive === true ? [] : media.filter(item => item.type == "image" && safeHttpUrl(item.url)).slice(0, MAX_QUOTED_IMAGES);
+    for (const image of images) {
+        inner.push(
+            `<!-- wp:image {"sizeSlug":"large","linkDestination":"none"} -->\n` +
+            `<figure class="wp-block-image size-large"><img src="${escapeAttribute(safeHttpUrl(image.url))}" ` +
+            `alt="${escapeAttribute(image.description ?? "")}"/></figure>\n` +
+            `<!-- /wp:image -->`
+        );
+    }
+    const notShown = media.length - images.length;
+    if (notShown > 0 && postUrl) {
+        const what = notShown == 1 ? "1 more attachment" : `${notShown} more attachments`;
+        inner.push(paragraphBlock(`<a href="${escapeAttribute(postUrl)}">See ${what} on Mastodon</a>`));
+    }
+
+    const account = status.account;
+    const name = escapeHtml(decodeEntities((account.display_name ?? "").trim() || account.username || "Someone"));
+    const handle = escapeHtml(mastodonHandle(account, status));
+    const profileUrl = safeHttpUrl(account.url);
+    const who = profileUrl ? `<a href="${escapeAttribute(profileUrl)}">${name}</a> (${handle})` : `${name} (${handle})`;
+    const date = formatDate(status.created_at);
+    const when = postUrl ? `<a href="${escapeAttribute(postUrl)}">${date ?? "on Mastodon"}</a>` : (date ?? "");
+    const citation = when.length > 0 ? `${who}, ${when}` : who;
+
+    return `<!-- wp:quote -->\n<blockquote class="wp-block-quote">${inner.join("\n\n")}<cite>${citation}</cite></blockquote>\n<!-- /wp:quote -->`;
+}
+
+function paragraphBlock(html) {
+    return `<!-- wp:paragraph -->\n<p>${html}</p>\n<!-- /wp:paragraph -->`;
+}
+
+// "@user@server" from the post's account; Mastodon gives only "user" for its own local accounts.
+function mastodonHandle(account, status) {
+    const acct = String(account.acct ?? account.username ?? "");
+    if (acct.includes("@")) {
+        return "@" + acct;
+    }
+    const host = (/^https?:\/\/([^\/]+)/i.exec(account.url ?? status.url ?? "")?.[1] ?? "").toLowerCase();
+    return host ? `@${acct}@${host}` : "@" + acct;
+}
+
+// Mastodon post HTML reduced to plain paragraphs: line breaks and links kept, everything else (spans, classes,
+// attributes) dropped. Links keep their visible text and only http(s) addresses.
+function mastodonParagraphs(html) {
+    const paragraphs = [];
+    const parts = String(html).split(/<\/p\s*>/i);
+    for (const part of parts) {
+        const inner = part.replace(/<p(\s[^>]*)?>/gi, "");
+        let out = "";
+        let position = 0;
+        const linkPattern = /<a\s[^>]*?href\s*=\s*("([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi;
+        let match;
+        while ((match = linkPattern.exec(inner)) != null) {
+            out += cleanText(inner.slice(position, match.index));
+            const href = safeHttpUrl(decodeEntities(match[2] ?? match[3] ?? ""));
+            const label = cleanText(match[4]);
+            out += href ? `<a href="${escapeAttribute(href)}">${label}</a>` : label;
+            position = match.index + match[0].length;
+        }
+        out += cleanText(inner.slice(position));
+        out = out.trim();
+        if (out.length > 0) {
+            paragraphs.push(out);
+        }
+    }
+    return paragraphs;
+}
+
+// Text between tags: keep line breaks, drop any other tag, and re-escape so nothing in it can become markup.
+function cleanText(fragment) {
+    return fragment
+        .split(/<br\s*\/?>/i)
+        .map(piece => escapeHtml(decodeEntities(stripTags(piece))))
+        .join("<br>");
+}
+
+function safeHttpUrl(url) {
+    const value = String(url ?? "").trim();
+    return /^https?:\/\/[^\s"'<>]+$/i.test(value) ? value : null;
+}
+
+function formatDate(iso) {
+    const date = new Date(iso);
+    if (isNaN(date.getTime())) {
+        return null;
+    }
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+        "November", "December"];
+    return `${months[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

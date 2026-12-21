@@ -16,6 +16,10 @@ connector, as you would for any blog.
 - **Embeds**: a YouTube, Vimeo, TikTok, Instagram, Spotify, SoundCloud, Flickr or Reddit link on a line of its own
   becomes a WordPress embed, so the post shows the playable video or the post itself. Write your commentary above or
   below it.
+- **Mastodon posts**: a link to a Mastodon post on a line of its own becomes a quote card: the post's text and photos,
+  with the author's name and handle and the date, linked back to the original. It's plain quote markup, so it reads
+  well on your site and wherever your post is shared from there. If the post is private, deleted or can't be read, the
+  link stays a link.
 - **Links with commentary**: a link inside a sentence, or an article link on a line of its own, stays an ordinary link.
 - **Status**: each post has a Publish or Draft choice in the composer. New posts start as drafts unless you change the
   feed setting "New Posts Start As". A user who can't publish gets "Submit for Review" instead.
@@ -73,6 +77,9 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
   never over plain http and never to another site.
 - **No double posts.** If a post fails because the connection dropped, trying again first checks whether WordPress
   already saved it.
+- **Quoted Mastodon posts are a copy.** The text is copied into your post when you publish. Its photos still load from
+  the Mastodon server, so they disappear if the original is deleted. Photos marked sensitive aren't shown; the card
+  links to them instead.
 - **Discarded photos stay in the Media Library**, because they upload while you write.
 - **Sharing from other apps**: Tapestry's documentation doesn't describe taking shares from another app's share sheet,
   so copy the link and paste it into the composer.

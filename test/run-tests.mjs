@@ -115,7 +115,7 @@ function fakeWordPress({ host = "blog.example.com", pretty = true, user = "sam",
 // ---------------------------------------------------------------------------------------------------------------
 // A stand-in Tapestry environment
 
-function tapestry(wp, variables) {
+function tapestry(wp, variables, remote = null) {
     const store = new Map();
     const log = [];
 
@@ -136,7 +136,7 @@ function tapestry(wp, variables) {
         const headers = Object.assign({}, options.headers ?? {});
         const body = options.json !== undefined ? options.json : options.body;
         wp.state.requests.push({ method, url, headers, body });
-        const result = Promise.resolve(wp.route(method, url, headers, body));
+        const result = Promise.resolve((remote && remote(method, url, headers)) || wp.route(method, url, headers, body));
         const ok = r => r.status >= 200 && r.status < 300;
         return {
             json: async () => {
@@ -411,6 +411,134 @@ test("a post with commentary, an embed and a photo keeps that order", async () =
     const content = wp.state.posts.at(-1).content.raw;
     const order = ["wp:paragraph", "wp:embed", "wp:image"].map(name => content.indexOf(`<!-- ${name}`));
     assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], content);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mastodon quote cards
+
+function fakeMastodon(statuses) {
+    const calls = [];
+    const handler = (method, url, headers) => {
+        const parsed = new URL(url);
+        if (parsed.host == "blog.example.com") return null;   // not ours: the fake WordPress site answers
+        calls.push({ method, url, headers });
+        const match = /^\/api\/v1\/statuses\/(\d+)$/.exec(parsed.pathname);
+        const status = match ? statuses[`${parsed.host}/${match[1]}`] : undefined;
+        if (status === "html") return { status: 200, body: "<html>not an API</html>" };
+        return status ? { status: 200, body: status } : { status: 404, body: { error: "Record not found" } };
+    };
+    return { handler, calls };
+}
+
+function sampleStatus(overrides = {}) {
+    return Object.assign({
+        id: "113000000000000001",
+        url: "https://mastodon.social/@alex/113000000000000001",
+        uri: "https://mastodon.social/users/alex/statuses/113000000000000001",
+        created_at: "2026-12-19T16:30:00.000Z",
+        visibility: "public",
+        sensitive: false,
+        spoiler_text: "",
+        content: '<p>Big news for the <a href="https://mastodon.social/tags/openweb" class="mention hashtag" rel="tag">#<span>openweb</span></a> today.</p><p>Read more: <a href="https://example.org/story" rel="nofollow noopener" target="_blank"><span class="invisible">https://</span><span class="">example.org/story</span></a><br />Thanks &amp; enjoy</p>',
+        account: { username: "alex", acct: "alex", display_name: "Alex <Rivera>", url: "https://mastodon.social/@alex" },
+        media_attachments: []
+    }, overrides);
+}
+
+async function postWith(context, body) {
+    const draft = await context.performAction("newPost", null);
+    draft.body = body;
+    draft.attributeValues = { status: "publish" };
+    await context.performAction("send", draft);
+}
+
+test("a Mastodon link on its own line becomes a quote card", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "Worth a read:\nhttps://mastodon.social/@alex/113000000000000001\nAgreed.");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.match(content, /<!-- wp:quote -->\n<blockquote class="wp-block-quote">/);
+    assert.match(content, /<p>Big news for the <a href="https:\/\/mastodon\.social\/tags\/openweb">#openweb<\/a> today\.<\/p>/);
+    assert.match(content, /<p>Read more: <a href="https:\/\/example\.org\/story">https:\/\/example\.org\/story<\/a><br>Thanks &amp; enjoy<\/p>/);
+    assert.match(content, /<cite><a href="https:\/\/mastodon\.social\/@alex">Alex &lt;Rivera&gt;<\/a> \(@alex@mastodon\.social\), <a href="https:\/\/mastodon\.social\/@alex\/113000000000000001">December 19, 2026<\/a><\/cite><\/blockquote>/);
+    assert.doesNotMatch(content, /<span|class="mention|target=|<script|<iframe/);
+    const order = ["Worth a read:", "wp:quote", "Agreed."].map(piece => content.indexOf(piece));
+    assert.ok(order[0] < order[1] && order[1] < order[2], content);
+    assert.equal(mastodon.calls.length, 1);
+    assert.equal(mastodon.calls[0].url, "https://mastodon.social/api/v1/statuses/113000000000000001");
+    assert.equal(mastodon.calls[0].headers.Authorization, undefined, "no password goes to the Mastodon server");
+});
+
+test("a post the server won't give out stays a plain link", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({
+        "fosstodon.org/2": sampleStatus({ visibility: "private" }),
+        "notmastodon.example/3": "html"
+    });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "https://mastodon.social/@alex/1\n\nhttps://fosstodon.org/@sam/2\n\nhttps://notmastodon.example/@who/3");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.doesNotMatch(content, /wp:quote/);
+    assert.match(content, /<a href="https:\/\/mastodon\.social\/@alex\/1">/);
+    assert.match(content, /<a href="https:\/\/fosstodon\.org\/@sam\/2">/);
+    assert.match(content, /<a href="https:\/\/notmastodon\.example\/@who\/3">/);
+    assert.equal(wp.state.posts.at(-1).status, "publish", "the post still goes out");
+});
+
+test("a Mastodon link inside a sentence isn't fetched or quoted", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "As https://mastodon.social/@alex/113000000000000001 said, yes.");
+    assert.equal(mastodon.calls.length, 0);
+    assert.doesNotMatch(wp.state.posts.at(-1).content.raw, /wp:quote/);
+});
+
+test("quote cards carry photos with alt text, a content warning, and other servers' posts", async () => {
+    const wp = fakeWordPress();
+    const remotePost = sampleStatus({
+        url: "https://social.example/@kim/99",
+        spoiler_text: "Spoilers for the finale",
+        account: { username: "kim", acct: "kim@social.example", display_name: "", url: "https://social.example/@kim" },
+        media_attachments: [
+            { type: "image", url: "https://files.mastodon.social/a.jpg", description: "A \"red\" door" },
+            { type: "video", url: "https://files.mastodon.social/b.mp4", description: null }
+        ]
+    });
+    const mastodon = fakeMastodon({ "mastodon.social/114": remotePost });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "https://mastodon.social/@kim@social.example/114");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.match(content, /<p><em>Content warning: Spoilers for the finale<\/em><\/p>/);
+    assert.match(content, /<img src="https:\/\/files\.mastodon\.social\/a\.jpg" alt="A &quot;red&quot; door"\/>/);
+    assert.match(content, /<a href="https:\/\/social\.example\/@kim\/99">See 1 more attachment on Mastodon<\/a>/);
+    assert.match(content, /<cite><a href="https:\/\/social\.example\/@kim">kim<\/a> \(@kim@social\.example\)/);
+});
+
+test("sensitive photos aren't shown in a quote card", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/5": sampleStatus({
+        sensitive: true,
+        media_attachments: [{ type: "image", url: "https://files.mastodon.social/c.jpg", description: "x" }]
+    }) });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "https://mastodon.social/users/alex/statuses/5");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.doesNotMatch(content, /<img/);
+    assert.match(content, /See 1 more attachment on Mastodon/);
+});
+
+test("unsafe links in a quoted post are dropped", async () => {
+    const wp = fakeWordPress();
+    const mastodon = fakeMastodon({ "mastodon.social/6": sampleStatus({
+        content: '<p><a href="javascript:alert(1)">click</a> <script>bad()</script>ok</p>'
+    }) });
+    const { context } = tapestry(wp, defaults, mastodon.handler);
+    await postWith(context, "https://mastodon.social/@alex/6");
+    const content = wp.state.posts.at(-1).content.raw;
+    assert.doesNotMatch(content, /javascript:|<script/);
+    assert.match(content, /<p>click bad\(\)ok<\/p>/);
 });
 
 let failed = 0;
