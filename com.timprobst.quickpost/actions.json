@@ -1,15 +1,17 @@
 {
+    "items": [
+        {
+            "id": "edit",
+            "label": "Edit",
+            "icon": "pencil",
+            "role": "compose"
+        }
+    ],
     "feeds": [
         {
             "id": "newPost",
             "label": "New Post",
             "icon": "square.and.pencil",
-            "role": "compose"
-        },
-        {
-            "id": "editLatest",
-            "label": "Edit Latest Post",
-            "icon": "pencil",
             "role": "compose"
         }
     ],

@@ -1,12 +1,13 @@
 // com.timprobst.quickpost
 //
-// Write new posts to a self-hosted WordPress site from Tapestry's composer, and edit the latest one. Made for people
-// who use WordPress as a microblog: short text posts, photos, embeds, link cards, quoted Mastodon and Bluesky posts,
-// and links with commentary. It only writes; to follow a site's posts, use Tapestry's own RSS connector.
+// Write posts to a self-hosted WordPress site from Tapestry's composer, and edit them. Made for people who use
+// WordPress as a microblog: short text posts, photos, embeds, link cards, quoted Mastodon and Bluesky posts, and
+// links with commentary. The feed shows the user's own recent posts, each with an Edit button.
 //
 // How it fits Tapestry (API 2.1):
-//   * `feeds` actions with the `compose` role open the composer with a Draft built here: "New Post" (empty) and
-//     "Edit Latest Post" (filled in from the user's newest post);
+//   * `load()` returns the user's newest published posts as timeline items;
+//   * the `feeds` action "New Post" (role `compose`) opens an empty composer, and the `items` action "Edit" (also
+//     `compose`) opens one filled in from that post;
 //   * the composer's submit buttons are `drafts` actions: "send" creates the post through WordPress's REST API
 //     (/wp/v2/posts), "saveEdit" updates the edited one (/wp/v2/posts/<id>);
 //   * photos are pre-uploaded to the Media Library while the user is still writing (`uploadAttachment`);
@@ -20,6 +21,7 @@ const IMAGE_MAX_BYTES = 8000000;      // a safe ceiling for shared hosting uploa
 const IMAGE_MAX_PIXELS = 2560;        // WordPress scales anything bigger down to 2560 px anyway
 const MAX_IMAGES = 10;
 const MAX_TAGS = 20;
+const RECENT_POSTS = 10;             // how many of the user's own posts the feed shows
 
 let restBase = null;        // "https://site/wp-json" or "https://site/?rest_route=", found once per context
 let siteIndex = null;       // the REST index (site name, icon), when it has been read
@@ -220,10 +222,37 @@ async function verify() {
     return result;
 }
 
-// This connector only writes. Following a site's posts is what Tapestry's own RSS connector is for, so there's
-// nothing to load into the timeline.
+// The user's own newest published posts, each with an Edit button. Only their posts, not the whole site's: following
+// the site is what Tapestry's RSS connector is for. An item's address is the post's permalink, the same one the
+// site's RSS feed gives, so Tapestry's Crosstalk can match the two copies.
 async function load() {
-    return [];
+    const posts = await api("GET", "/wp/v2/posts", {
+        params: { author: await currentUserId(), per_page: RECENT_POSTS, orderby: "date", order: "desc", _embed: "author" },
+        auth: false
+    });
+    return (Array.isArray(posts) ? posts : []).map(itemForPost).filter(item => item != null);
+}
+
+function itemForPost(post) {
+    const uri = safeHttpUrl(post?.link);
+    if (uri == null || post.status != null && post.status != "publish") {
+        return null;
+    }
+    const stamp = post.date_gmt ? `${post.date_gmt}Z` : post.date;
+    const date = new Date(stamp);
+    const item = Item.createWithUriDate(uri, isNaN(date.getTime()) ? new Date() : date);
+    const title = decodeEntities(stripTags(post.title?.rendered ?? "")).trim();
+    if (title.length > 0) {
+        item.title = title;
+    }
+    item.body = post.content?.rendered ?? "";
+    const author = Array.isArray(post._embedded?.author) ? post._embedded.author[0] : null;
+    if (author?.name) {
+        item.author = Identity.create(decodeEntities(author.name), author.slug || null, pickAvatar(author.avatar_urls), safeHttpUrl(author.link));
+    }
+    item.metadata = { postId: String(post.id) };
+    item.actions.add("edit");
+    return item;
 }
 
 async function performAction(actionId, target, actionValue) {
@@ -232,8 +261,8 @@ async function performAction(actionId, target, actionValue) {
             return composeDraft();
         case "send":
             return sendDraft(target);
-        case "editLatest":
-            return composeEdit();
+        case "edit":
+            return composeEdit(target);
         case "saveEdit":
             return saveEdit(target);
     }
@@ -367,7 +396,7 @@ async function loadCategories() {
     }
 }
 
-// What New Post and Edit Latest Post both send: the title, the status, and the content built from the text, the
+// What New Post and Edit both send: the title, the status, and the content built from the text, the
 // photos, the link card and any quote cards. Photos added while composing are already in the Media Library (eager
 // mode); their alt text is applied here, from its final value, because the user can change it after the upload.
 // `keptQuotes` maps a post link to the quote card already in the post being edited, so an edit keeps the card as it
@@ -454,7 +483,7 @@ async function sendDraft(draft) {
         throw error;
     }
 
-    // Nothing goes back to the timeline: this connector only writes, so the composer just closes.
+    // Nothing to hand back: Tapestry only re-saves items it already has, so the new post shows on the next refresh.
     return [];
 }
 
@@ -500,37 +529,30 @@ async function currentUserId() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Editing the latest post
+// Editing a post
 //
-// "Edit Latest Post" opens the composer on the newest post this user wrote, turned back into the plain text Quick
-// Post writes from: paragraphs, embeds and quote cards become their links again, photos and the link card become
+// A post's Edit button opens the composer on that post, turned back into the plain text Quick Post writes from: paragraphs, embeds and quote cards become their links again, photos and the link card become
 // attachments. Only posts made of those blocks can go back and forth without losing anything, so a post with other
 // formatting (a list, a heading, bold text, a link with its own wording) is left for the WordPress editor.
 
-async function composeEdit() {
+async function composeEdit(item) {
     authHeaders();
-    const latest = await api("GET", "/wp/v2/posts", {
-        params: {
-            author: await currentUserId(),
-            status: "publish,future,draft,pending,private",
-            context: "edit",
-            per_page: 1,
-            orderby: "date",
-            order: "desc"
-        }
-    });
-    const post = Array.isArray(latest) ? latest[0] : null;
-    if (post == null) {
-        throw userError("You haven't written any posts on this site yet.");
+    const id = String(item?.metadata?.postId ?? "");
+    if (!/^\d+$/.test(id)) {
+        throw userError("Couldn't tell which post this is.");
+    }
+    const post = await api("GET", `/wp/v2/posts/${id}`, { params: { context: "edit" } });
+    if (String(post.author) != await currentUserId()) {
+        throw userError("Quick Post only edits your own posts. Open this one in WordPress to change it.");
     }
     if (!["publish", "draft", "pending"].includes(post.status)) {
-        const what = post.status == "future" ? "scheduled" : "private";
-        throw userError(`Your latest post is ${what}. Open it in WordPress to change it.`);
+        const what = post.status == "future" ? "scheduled" : post.status == "private" ? "private" : "in the trash";
+        throw userError(`This post is ${what} now. Open it in WordPress to change it.`);
     }
     const parts = postToComposer(post.content?.raw ?? "");
     if (parts == null) {
-        throw userError("Your latest post has formatting that Quick Post can't edit without losing it. Open it in " +
-            "WordPress to change it.");
+        throw userError("This post has formatting that Quick Post can't edit without losing it. Open it in WordPress " +
+            "to change it.");
     }
 
     const draft = Draft.create();
@@ -540,6 +562,7 @@ async function composeEdit() {
     draft.attachments = parts.attachments;
     draft.metadata = {
         postId: String(post.id),
+        itemUri: String(item.uri ?? ""),
         modified: String(post.modified_gmt ?? ""),
         keptQuotes: JSON.stringify(parts.quotes),
         hashtags: JSON.stringify(findHashtags(parts.text)),
@@ -554,13 +577,13 @@ async function saveEdit(draft) {
     const metadata = draft.metadata ?? {};
     const id = String(metadata.postId ?? "");
     if (!/^\d+$/.test(id)) {
-        throw userError("Couldn't tell which post this is. Close the composer and choose Edit Latest Post again.");
+        throw userError("Couldn't tell which post this is. Close the composer and tap Edit on the post again.");
     }
     // Someone may have changed the post in WordPress since the composer opened; don't overwrite that.
     const current = await api("GET", `/wp/v2/posts/${id}`, { params: { context: "edit" } });
     if (String(current.modified_gmt ?? "") != String(metadata.modified ?? "")) {
-        throw userError("This post changed in WordPress after you opened it here. Close the composer and choose Edit " +
-            "Latest Post again, so those changes aren't lost.");
+        throw userError("This post changed in WordPress after you opened it here. Close the composer and tap Edit " +
+            "on the post again, so those changes aren't lost.");
     }
 
     const { payload, text, images } = await postFrom(draft, keptQuotesFrom(metadata.keptQuotes));
@@ -586,8 +609,15 @@ async function saveEdit(draft) {
         payload.featured_media = 0;
     }
 
-    await api("POST", `/wp/v2/posts/${id}`, { json: payload });
-    return [];
+    const updated = await api("POST", `/wp/v2/posts/${id}`, { json: payload, params: { _embed: "author" } });
+
+    // The timeline shows the edit. A post taken back to a draft or to review leaves the timeline.
+    const item = updated?.status == "publish" ? itemForPost(updated) : null;
+    if (item != null) {
+        return [item];
+    }
+    const oldUri = safeHttpUrl(metadata.itemUri);
+    return oldUri ? [Item.delete(oldUri)] : [];
 }
 
 function keptQuotesFrom(json) {

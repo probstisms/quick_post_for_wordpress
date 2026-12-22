@@ -2,10 +2,11 @@
 
 A [Tapestry](https://usetapestry.com) connector for people who use a self-hosted WordPress site as a microblog. It adds
 a **New Post** button to your WordPress feed in Tapestry, so you can write a post in Tapestry's composer and publish it
-straight to your site, and an **Edit Latest Post** button for fixing the post you just wrote.
+straight to your site. The feed shows your 10 newest published posts, each with an **Edit** button.
 
-It only writes. To follow your own posts in Tapestry, add your site's RSS feed with Tapestry's built-in feed
-connector, as you would for any blog.
+It shows only your own posts. To follow the whole site, add its RSS feed with Tapestry's built-in feed connector, as
+you would for any blog. If you follow your own RSS feed as well, Tapestry's Crosstalk feature can spot the same post in
+both feeds, since the connector gives each post the same address the RSS feed does.
 
 ## What it does
 
@@ -24,8 +25,9 @@ connector, as you would for any blog.
   article's picture, title, description and site name, linked to the article. A card for a link on a line of its own
   takes that line's place; a card for a link inside a sentence follows your text. Remove the card in the composer to
   keep just the link. The card is a group block with the class `quickpost-link-card`, so your theme can style it.
-- **Edit Latest Post**: opens your newest post (published, draft or pending review) in the composer, with its title,
-  text, photos, link card, status and categories, and saves your changes to the same post. Tags follow your #hashtags:
+- **Edit**: the Edit button on one of your posts opens it in the composer, with its title, text, photos, link card,
+  status and categories, and saves your changes to the same post. Change the status to Draft to take it off your
+  site. Tags follow your #hashtags:
   remove one and its tag goes, add one and it's tagged. A post with formatting the composer can't show, such as bold
   text, a list or a link with its own wording, is left for the WordPress editor, so nothing is lost. If the post was
   changed in WordPress after you opened it, the save stops so those changes aren't overwritten.
@@ -57,7 +59,7 @@ You don't need a Mac or any developer tools. Everything is done in Tapestry on y
 4. **Write a test post as a Draft first.** It won't go public, and you can delete it in WordPress afterward.
 
 You can change the feed's two settings later in Tapestry: New Posts Start As, and Turn #hashtags into Tags. The feed
-adds nothing to your timeline; it's where the New Post and Edit Latest Post buttons live.
+shows your 10 newest published posts. Drafts aren't shown, so open those in WordPress.
 
 ## For developers
 
@@ -107,7 +109,8 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
 ## How it works
 
 Since version 2.0, Tapestry lets a connector open its own composer: a `feeds` action with the `compose` role returns a
-draft, and the composer's Post button is a `drafts` action that receives the finished post. See Tapestry's
+draft, and the composer's Post button is a `drafts` action that receives the finished post. Edit is an `items` action
+with the same role, which returns a draft already filled in from the post. See Tapestry's
 [API documentation](https://github.com/TheIconfactory/Tapestry/blob/main/Documentation/API.md#composing). The connector
 signs in to WordPress's REST API with HTTP Basic authentication and an application password, creates the post at
 `/wp/v2/posts`, saves edits at `/wp/v2/posts/<id>`, uploads photos to `/wp/v2/media`, and looks up or creates tags at

@@ -184,7 +184,8 @@ function tapestry(wp, variables, remote = null) {
             return links;
         },
         imageTransform: async (file, formats, options) => Object.assign({}, file, { fitted: true, mimeType: "image/jpeg" }),
-        Item: { createWithUriDate: (uri, date) => ({ kind: "item", uri, date, actions: new Set() }) },
+        Item: { createWithUriDate: (uri, date) => ({ kind: "item", uri, date, actions: new Set() }),
+                delete: uri => ({ kind: "removal", uri }) },
         Identity: { create: (name, username, avatar, uri) => ({ kind: "identity", name, username, avatar, uri }) },
         Draft: { create: () => ({ kind: "draft", actions: new Set(), attachments: [], metadata: {}, attributeValues: {} }) },
         UploadedAsset: { create: (file, metadata) => ({ file, metadata }) }
@@ -251,11 +252,26 @@ test("sites without pretty permalinks work through ?rest_route=", async () => {
     assert.equal(wp.state.posts.at(-1).content.raw.includes("Posted through rest_route"), true);
 });
 
-test("the connector only writes: load adds nothing to the timeline", async () => {
+test("the feed shows your own published posts, each with an Edit button", async () => {
     const wp = fakeWordPress();
+    wp.state.posts.push({ id: 2, status: "draft", link: "https://blog.example.com/?p=2", date_gmt: "2026-12-02T15:00:00",
+                          title: { rendered: "", raw: "" }, content: { rendered: "<p>Unfinished</p>", raw: "" }, author: 7 });
     const { context } = tapestry(wp, defaults);
-    same(await context.load(), []);
-    assert.equal(wp.state.requests.length, 0, "load doesn't contact the site");
+    await context.verify();
+    const items = await context.load();
+    assert.equal(items.length, 1, "drafts aren't shown");
+    const [item] = items;
+    assert.equal(item.uri, "https://blog.example.com/hello/");
+    assert.equal(item.title, "Hello \u2019world\u2019");
+    assert.equal(item.body, "<p>First post</p>");
+    assert.equal(item.date.toISOString(), "2026-12-01T15:00:00.000Z");
+    assert.equal(item.author.name, "Sam");
+    same(item.metadata, { postId: "1" });
+    assert.deepEqual([...item.actions], ["edit"]);
+    const request = wp.state.requests.at(-1).url;
+    assert.match(request, /author=7/);
+    assert.match(request, /per_page=10/);
+    assert.equal(wp.state.requests.at(-1).headers.Authorization, undefined, "reading published posts needs no password");
 });
 
 test("there is no Refresh action on timeline items", async () => {
@@ -771,13 +787,19 @@ async function writeRichPost(wp, context) {
     return wp.state.posts.at(-1);
 }
 
-test("Edit Latest Post opens the newest post as it was written", async () => {
+async function editNewest(context) {
+    const [item] = await context.load();
+    return { item, draft: await context.performAction("edit", item) };
+}
+
+test("Edit opens a post as it was written", async () => {
     const wp = fakeWordPress();
     const mastodon = fakeMastodon({ "mastodon.social/113000000000000001": sampleStatus() });
     const { context } = tapestry(wp, defaults, mastodon.handler);
     await context.verify();
     const post = await writeRichPost(wp, context);
-    const draft = await context.performAction("editLatest", null);
+    const { item, draft } = await editNewest(context);
+    assert.equal(item.uri, post.link);
     assert.equal(draft.header, "Edit post");
     assert.equal(draft.title, "Weekend links");
     assert.equal(draft.body, "Morning reading for #coffee lovers.\n\nhttps://www.youtube.com/watch?v=abc123\n\nhttps://mastodon.social/@alex/113000000000000001\n\nGood piece: https://news.example.org/2026/12/story");
@@ -794,11 +816,13 @@ test("Edit Latest Post opens the newest post as it was written", async () => {
     // Saving it unchanged leaves the post exactly as it was, without reading the quoted post again.
     draft.attributeValues = { status: "publish", category: "2,3" };
     const fetchesBefore = mastodon.calls.length;
-    await context.performAction("saveEdit", draft);
+    const result = await context.performAction("saveEdit", draft);
     const saved = wp.state.posts.find(p => p.id == post.id);
     assert.equal(saved.content.raw, post.content.raw);
     assert.equal(mastodon.calls.length, fetchesBefore);
     assert.equal(wp.state.posts.length, 2, "edited in place, not posted again");
+    assert.equal(result.length, 1);
+    assert.equal(result[0].uri, post.link, "the timeline item is updated in place");
 });
 
 test("saving an edit updates text, tags, alt text, photos and status", async () => {
@@ -808,13 +832,12 @@ test("saving an edit updates text, tags, alt text, photos and status", async () 
     await context.verify();
     const post = await writeRichPost(wp, context);
     const coffeeTag = post.tags[0];
-    const draft = await context.performAction("editLatest", null);
+    const { draft } = await editNewest(context);
     draft.body = "Morning reading for #tea lovers.\n\nhttps://news.example.org/2026/12/story";
     draft.attachments[0].text = "A cup of tea";
-    draft.attributeValues = { status: "draft", category: "3" };
+    draft.attributeValues = { status: "publish", category: "3" };
     await context.performAction("saveEdit", draft);
     const saved = wp.state.posts.find(p => p.id == post.id);
-    assert.equal(saved.status, "draft");
     same(saved.categories, [3]);
     assert.ok(!saved.tags.includes(coffeeTag), "the #coffee tag went with its hashtag");
     assert.ok(saved.tags.some(id => wp.state.tags.find(tag => tag.id == id)?.name == "tea"));
@@ -823,12 +846,15 @@ test("saving an edit updates text, tags, alt text, photos and status", async () 
     assert.match(saved.content.raw, /quickpost-link-card/, "the card took the place of its link again");
     assert.equal(saved.featured_media, post.featured_media);
 
-    // Take the photo out: the featured image goes too.
-    const again = await context.performAction("editLatest", null);
-    again.attachments = again.attachments.filter(item => item.kind != "media");
-    again.attributeValues = { status: "draft", category: "3" };
-    await context.performAction("saveEdit", again);
-    assert.equal(wp.state.posts.find(p => p.id == post.id).featured_media, 0);
+    // Take the photo out and make it a draft: the featured image goes, and so does the timeline item.
+    const again = await editNewest(context);
+    again.draft.attachments = again.draft.attachments.filter(item => item.kind != "media");
+    again.draft.attributeValues = { status: "draft", category: "3" };
+    const result = await context.performAction("saveEdit", again.draft);
+    const unpublished = wp.state.posts.find(p => p.id == post.id);
+    assert.equal(unpublished.featured_media, 0);
+    assert.equal(unpublished.status, "draft");
+    same(result, [{ kind: "removal", uri: again.item.uri }]);
 });
 
 test("an edit isn't saved over changes made in WordPress meanwhile", async () => {
@@ -836,33 +862,37 @@ test("an edit isn't saved over changes made in WordPress meanwhile", async () =>
     const { context } = tapestry(wp, defaults);
     await context.verify();
     await postDraft(context, "First version");
-    const draft = await context.performAction("editLatest", null);
+    const { draft } = await editNewest(context);
     wp.state.posts.at(-1).modified_gmt = "2026-12-21T10:00:00";
     draft.body = "Second version";
     await assert.rejects(context.performAction("saveEdit", draft), /changed in WordPress after you opened it/);
     assert.match(wp.state.posts.at(-1).content.raw, /First version/);
 });
 
-test("Edit Latest Post leaves other formatting, scheduled posts and classic posts to WordPress", async () => {
+test("Edit leaves other formatting, scheduled posts and classic posts to WordPress", async () => {
     const wp = fakeWordPress();
     const { context } = tapestry(wp, defaults);
     await context.verify();
-    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/, "a classic-editor post");
+    const [classic] = await context.load();
+    await assert.rejects(context.performAction("edit", classic), /formatting that Quick Post can't edit/, "a classic-editor post");
     await postDraft(context, "Plain");
+    const [item] = await context.load();
     wp.state.posts.at(-1).content.raw = "<!-- wp:paragraph -->\n<p>Some <strong>bold</strong> text</p>\n<!-- /wp:paragraph -->";
-    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/);
+    await assert.rejects(context.performAction("edit", item), /formatting that Quick Post can't edit/);
     wp.state.posts.at(-1).content.raw = "<!-- wp:paragraph -->\n<p>See <a href=\"https://example.com\">this page</a></p>\n<!-- /wp:paragraph -->";
-    await assert.rejects(context.performAction("editLatest", null), /formatting that Quick Post can't edit/);
+    await assert.rejects(context.performAction("edit", item), /formatting that Quick Post can't edit/);
     wp.state.posts.at(-1).status = "future";
-    await assert.rejects(context.performAction("editLatest", null), /Your latest post is scheduled/);
+    await assert.rejects(context.performAction("edit", item), /This post is scheduled/);
 });
 
-test("Edit Latest Post with no posts says so", async () => {
+test("Edit refuses someone else's post", async () => {
     const wp = fakeWordPress();
-    wp.state.posts = [];
     const { context } = tapestry(wp, defaults);
     await context.verify();
-    await assert.rejects(context.performAction("editLatest", null), /haven't written any posts/);
+    await postDraft(context, "Mine");
+    const [item] = await context.load();
+    wp.state.posts.at(-1).author = 8;
+    await assert.rejects(context.performAction("edit", item), /only edits your own posts/);
 });
 
 let failed = 0;
