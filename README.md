@@ -21,10 +21,12 @@ both feeds, since the connector gives each post the same address the RSS feed do
   post's text and photos, with the author's name and handle and the date, linked back to the original. It's plain
   quote markup, so it reads well on your site and wherever your post is shared from there. If the post is private,
   deleted or can't be read, the link stays a link.
-- **Link cards**: when Tapestry's composer shows a preview card for a link you typed, the post gets the same card: the
-  article's picture, title, description and site name, linked to the article. A card for a link on a line of its own
-  takes that line's place; a card for a link inside a sentence follows your text. Remove the card in the composer to
-  keep just the link. The card is a group block with the class `quickpost-link-card`, so your theme can style it.
+- **Link cards**: when Tapestry's composer shows a preview card for a link you typed, the post gets the same card: a
+  framed box with the article's picture beside its linked title and description (stacked on phones), and the site
+  name in small type. A card for a link on a line of its own takes that line's place; a card for a link inside a
+  sentence follows your text. Remove the card in the composer to keep just the link. The card is made of the block
+  editor's own Group and Media & Text blocks, so it opens there without warnings, and the group has the class
+  `quickpost-link-card` for your theme's CSS.
 - **Edit**: the Edit button on one of your posts opens it in the composer, with its title, text, photos, link card,
   status and categories, and saves your changes to the same post. Change the status to Draft to take it off your
   site. Tags follow your #hashtags:
@@ -79,6 +81,11 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
   Jetpack's Shortcode Embeds feature (off by default; Jetpack > My Jetpack > Features), or install Meta's free Meta
   Embeds plugin, which needs no access token. Without either, Instagram links still appear as working links.
 
+## Styling link cards
+
+Link cards look like cards in any theme. For a little more polish (the whole card clickable, a soft background on
+hover, rounded pictures, long text cut to four lines), paste `extras/link-card.css` into your theme's Additional CSS.
+
 ## Worth knowing
 
 - **Publishing may share the post beyond your site.** If your site runs plugins such as ActivityPub, ATmosphere or
@@ -102,6 +109,7 @@ raise `version` in `plugin-config.json`, build the file, and attach it to a new 
 
 - `com.timprobst.quickpost/`: the connector (`plugin-config.json`, `ui-config.json`, `actions.json`, `plugin.js`, and
   the `README.md` that Tapestry shows in its settings).
+- `extras/link-card.css`: optional CSS for link cards (see Styling link cards).
 - `LICENSE`: the MIT license.
 - `test/run-tests.mjs`: runs `plugin.js` in a stand-in for Tapestry's JavaScript environment against a fake WordPress
   site held in memory. Run `node test/run-tests.mjs` (Node 18 or later). It makes no network requests.

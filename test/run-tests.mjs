@@ -631,9 +631,12 @@ test("a link card takes the place of its link on a line of its own", async () =>
     const { context } = tapestry(wp, defaults);
     await postDraft(context, "Worth reading.\nhttps://news.example.org/2026/12/story\nMy take: yes.", [articleCard()]);
     const content = wp.state.posts.at(-1).content.raw;
-    assert.match(content, /<!-- wp:group \{"className":"quickpost-link-card"\} -->\n<div class="wp-block-group quickpost-link-card">/);
-    assert.match(content, /<a href="https:\/\/news\.example\.org\/2026\/12\/story"><img src="https:\/\/news\.example\.org\/images\/story\.jpg" alt="A &lt;big&gt; story &amp; more"\/><\/a>/);
-    assert.match(content, /<p><strong><a href="https:\/\/news\.example\.org\/2026\/12\/story">A &lt;big&gt; story &amp; more<\/a><\/strong><br>What happened, and why it matters\.<br><em>Example News<\/em><\/p>/);
+    assert.match(content, /<!-- wp:group \{"className":"quickpost-link-card","style":\{"border":\{"width":"1px","style":"solid","radius":"12px","color":"#8080804d"\}/);
+    assert.match(content, /<div class="wp-block-group quickpost-link-card has-border-color" style="border-color:#8080804d;border-style:solid;border-width:1px;border-radius:12px;/);
+    assert.match(content, /<!-- wp:media-text \{"linkDestination":"custom","mediaType":"image","mediaWidth":30,"verticalAlignment":"center"\} -->/);
+    assert.match(content, /<figure class="wp-block-media-text__media"><a href="https:\/\/news\.example\.org\/2026\/12\/story"><img src="https:\/\/news\.example\.org\/images\/story\.jpg" alt="A &lt;big&gt; story &amp; more"\/><\/a><\/figure>/);
+    assert.match(content, /<p><strong><a href="https:\/\/news\.example\.org\/2026\/12\/story">A &lt;big&gt; story &amp; more<\/a><\/strong><br>What happened, and why it matters\.<\/p>/);
+    assert.match(content, /<p class="has-small-font-size">Example News<\/p>/);
     const order = ["Worth reading.", "quickpost-link-card", "My take: yes."].map(piece => content.indexOf(piece));
     assert.ok(order[0] < order[1] && order[1] < order[2], content);
     assert.equal((content.match(/news\.example\.org\/2026\/12\/story/g) ?? []).length, 2, "the link isn't repeated as text");
@@ -645,11 +648,12 @@ test("a card for a link inside a sentence follows the text, before the photos", 
     const { context } = tapestry(wp, defaults);
     const photo = await context.uploadAttachment({ name: "a.jpg", mimeType: "image/jpeg" }, "image");
     const media = { kind: "media", mediaType: "image", file: photo.file, metadata: photo.metadata, text: "" };
-    await postDraft(context, "Good read at https://www.news.example.org/2026/12/story/ today.", [articleCard({ siteName: null, subtitle: "" }), media]);
+    await postDraft(context, "Good read at https://www.news.example.org/2026/12/story/ today.", [articleCard({ siteName: null, subtitle: "", image: null }), media]);
     const content = wp.state.posts.at(-1).content.raw;
     const order = ["Good read at", "quickpost-link-card", "wp-image-"].map(piece => content.indexOf(piece));
     assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], content);
-    assert.match(content, /<br><em>news\.example\.org<\/em>/, "the site name falls back to the address");
+    assert.match(content, /<p class="has-small-font-size">news\.example\.org<\/p>/, "the site name falls back to the address");
+    assert.doesNotMatch(content, /wp:media-text/, "a card with no picture has no picture column");
 });
 
 test("no card for an embedded or quoted link, an empty card, or an unsafe one", async () => {
@@ -883,6 +887,25 @@ test("Edit leaves other formatting, scheduled posts and classic posts to WordPre
     await assert.rejects(context.performAction("edit", item), /formatting that Quick Post can't edit/);
     wp.state.posts.at(-1).status = "future";
     await assert.rejects(context.performAction("edit", item), /This post is scheduled/);
+});
+
+test("Edit reads a link card from the first version 2 format too", async () => {
+    const wp = fakeWordPress();
+    const { context } = tapestry(wp, defaults);
+    await context.verify();
+    await postDraft(context, "Placeholder");
+    const [item] = await context.load();
+    wp.state.posts.at(-1).content.raw = '<!-- wp:paragraph -->\n<p>My take.</p>\n<!-- /wp:paragraph -->\n\n' +
+        '<!-- wp:group {"className":"quickpost-link-card"} -->\n<div class="wp-block-group quickpost-link-card"><!-- wp:image {"sizeSlug":"large","linkDestination":"custom"} -->\n' +
+        '<figure class="wp-block-image size-large"><a href="https://news.example.org/a"><img src="https://news.example.org/a.jpg" alt="Big news"/></a></figure>\n<!-- /wp:image -->\n\n' +
+        '<!-- wp:paragraph -->\n<p><strong><a href="https://news.example.org/a">Big news</a></strong><br>What it says.<br><em>Example News</em></p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->';
+    const draft = await context.performAction("edit", item);
+    assert.equal(draft.body, "My take.\n\nhttps://news.example.org/a");
+    same(draft.attachments, [{ kind: "link", url: "https://news.example.org/a", title: "Big news", subtitle: "What it says.",
+                               siteName: "Example News", image: "https://news.example.org/a.jpg" }]);
+    draft.attributeValues = { status: "publish" };
+    await context.performAction("saveEdit", draft);
+    assert.match(wp.state.posts.at(-1).content.raw, /quickpost-link-card has-border-color/, "saving moves it to the framed card");
 });
 
 test("Edit refuses someone else's post", async () => {

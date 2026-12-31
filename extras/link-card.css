@@ -1,0 +1,50 @@
+/* Optional extra styling for Quick Post link cards. Paste into your theme's Additional CSS
+   (in a block theme: Appearance > Editor > Styles, then the "..." menu > Additional CSS). */
+
+/* The whole card is clickable, with a soft background on hover. */
+.quickpost-link-card {
+	position: relative;
+	transition: background-color 0.15s ease;
+}
+.quickpost-link-card:hover {
+	background-color: rgba(128, 128, 128, 0.08);
+}
+.quickpost-link-card strong a::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+/* Picture: rounded, cropped to the usual link-preview shape. */
+.quickpost-link-card .wp-block-media-text__media img {
+	border-radius: 8px;
+	aspect-ratio: 1.91 / 1;
+	object-fit: cover;
+}
+
+/* Text: tighter spacing, long text cut to four lines, quieter site name. */
+.quickpost-link-card .wp-block-media-text__content {
+	padding: 0 0 0 1em;
+}
+.quickpost-link-card p {
+	margin-block: 0;
+}
+.quickpost-link-card p + p {
+	margin-top: 0.35em;
+}
+.quickpost-link-card p:first-of-type {
+	display: -webkit-box;
+	-webkit-line-clamp: 4;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.quickpost-link-card .has-small-font-size {
+	opacity: 0.7;
+}
+
+/* Phones: the picture sits above the text. */
+@media (max-width: 600px) {
+	.quickpost-link-card .wp-block-media-text__content {
+		padding: 0.75em 0 0;
+	}
+}

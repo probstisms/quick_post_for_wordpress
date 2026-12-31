@@ -821,23 +821,34 @@ function quotedPostLink(block) {
     return links.length > 0 ? safeHttpUrl(decodeEntities(links.at(-1)[1])) : null;
 }
 
+// The link card's link, title, description, site name and picture. Reads both the framed card and the first
+// version-2 card (a plain group with the site name in italics on the last line of the paragraph).
 function cardFromBlock(block) {
     const heading = /<strong><a href="([^"<>]*)">([^<]*)<\/a><\/strong>/.exec(block.inner);
     const url = heading ? safeHttpUrl(decodeEntities(heading[1])) : null;
     if (url == null) {
         return null;
     }
-    const paragraph = /<p>([\s\S]*?)<\/p>/.exec(block.inner);
-    const lines = paragraph ? paragraph[1].split("<br>") : [];
-    const site = /^<em>([^<]*)<\/em>$/.exec(lines.at(-1) ?? "");
-    const image = /<img\s[^>]*?src="([^"]*)"/.exec(block.inner);
     const card = { kind: "link", url: url, title: decodeEntities(heading[2]) };
-    if (lines.length == 3) {
-        card.subtitle = decodeEntities(stripTags(lines[1]));
+    const paragraphs = [...block.inner.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)].map(match => match[1]);
+    const lines = (paragraphs[0] ?? "").split("<br>");
+    let siteName = null;
+    if (paragraphs.length >= 2) {
+        siteName = paragraphs[1];
+        if (lines.length >= 2) {
+            card.subtitle = decodeEntities(stripTags(lines.slice(1).join(" ")));
+        }
+    } else {
+        const site = /^<em>([^<]*)<\/em>$/.exec(lines.at(-1) ?? "");
+        siteName = site ? site[1] : null;
+        if (lines.length == 3) {
+            card.subtitle = decodeEntities(stripTags(lines[1]));
+        }
     }
-    if (site) {
-        card.siteName = decodeEntities(site[1]);
+    if (siteName != null) {
+        card.siteName = decodeEntities(stripTags(siteName));
     }
+    const image = /<img\s[^>]*?src="([^"]*)"/.exec(block.inner);
     const imageUrl = image ? safeHttpUrl(decodeEntities(image[1])) : null;
     if (imageUrl) {
         card.image = imageUrl;
@@ -939,9 +950,16 @@ function paragraphBlock(html) {
 // Link cards
 //
 // When the composer shows a preview card for a link (its title, description, picture and site name, read from the
-// page's Open Graph tags), the post gets the same card: a group block holding the picture and the linked title. The
-// picture stays on the article's own site (nothing is copied into the Media Library). The group carries the class
-// quickpost-link-card, so a theme can give it a border or a background.
+// page's Open Graph tags), the post gets the same card: a framed group block holding a Media & Text block, with a
+// small picture beside the linked title and description (stacked on phones), and the site name in small type. The
+// picture stays on the article's own site (nothing is copied into the Media Library). The markup is what the block
+// editor itself saves for these blocks, so the card opens there without warnings. The group carries the class
+// quickpost-link-card, so a theme can restyle it.
+
+const CARD_FRAME = '{"className":"quickpost-link-card","style":{"border":{"width":"1px","style":"solid","radius":"12px",' +
+    '"color":"#8080804d"},"spacing":{"padding":{"top":"12px","right":"12px","bottom":"12px","left":"12px"}}}}';
+const CARD_FRAME_STYLE = "border-color:#8080804d;border-style:solid;border-width:1px;border-radius:12px;" +
+    "padding-top:12px;padding-right:12px;padding-bottom:12px;padding-left:12px";
 
 function linkCardFrom(attachments) {
     const link = attachments.find(attachment => attachment.kind == "link");
@@ -963,23 +981,24 @@ function linkCardFrom(attachments) {
 function linkCardBlock(card) {
     const href = escapeAttribute(card.url);
     const title = card.title || hostLabel(card.url);
-    const inner = [];
-    if (card.image) {
-        inner.push(
-            `<!-- wp:image {"sizeSlug":"large","linkDestination":"custom"} -->\n` +
-            `<figure class="wp-block-image size-large"><a href="${href}"><img src="${escapeAttribute(card.image)}" ` +
-            `alt="${escapeAttribute(title)}"/></a></figure>\n` +
-            `<!-- /wp:image -->`
-        );
-    }
-    const lines = [`<strong><a href="${href}">${escapeHtml(title)}</a></strong>`];
+    let text = `<strong><a href="${href}">${escapeHtml(title)}</a></strong>`;
     if (card.subtitle) {
-        lines.push(escapeHtml(card.subtitle));
+        text += `<br>${escapeHtml(card.subtitle)}`;
     }
-    lines.push(`<em>${escapeHtml(card.siteName || hostLabel(card.url))}</em>`);
-    inner.push(paragraphBlock(lines.join("<br>")));
-    return `<!-- wp:group {"className":"quickpost-link-card"} -->\n` +
-        `<div class="wp-block-group quickpost-link-card">${inner.join("\n\n")}</div>\n` +
+    const words = paragraphBlock(text) + "\n\n" +
+        `<!-- wp:paragraph {"fontSize":"small"} -->\n` +
+        `<p class="has-small-font-size">${escapeHtml(card.siteName || hostLabel(card.url))}</p>\n` +
+        `<!-- /wp:paragraph -->`;
+    let inner = words;
+    if (card.image) {
+        inner = `<!-- wp:media-text {"linkDestination":"custom","mediaType":"image","mediaWidth":30,"verticalAlignment":"center"} -->\n` +
+            `<div class="wp-block-media-text is-stacked-on-mobile is-vertically-aligned-center" style="grid-template-columns:30% auto">` +
+            `<figure class="wp-block-media-text__media"><a href="${href}"><img src="${escapeAttribute(card.image)}" ` +
+            `alt="${escapeAttribute(title)}"/></a></figure><div class="wp-block-media-text__content">${words}</div></div>\n` +
+            `<!-- /wp:media-text -->`;
+    }
+    return `<!-- wp:group ${CARD_FRAME} -->\n` +
+        `<div class="wp-block-group quickpost-link-card has-border-color" style="${CARD_FRAME_STYLE}">${inner}</div>\n` +
         `<!-- /wp:group -->`;
 }
 
