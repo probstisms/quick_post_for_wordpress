@@ -32,7 +32,7 @@
 .quickpost-link-card p + p {
 	margin-top: 0.35em;
 }
-.quickpost-link-card p:first-of-type {
+.quickpost-link-card .wp-block-media-text__content p:first-of-type {
 	display: -webkit-box;
 	-webkit-line-clamp: 4;
 	-webkit-box-orient: vertical;
